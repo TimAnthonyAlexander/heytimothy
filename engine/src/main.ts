@@ -10,6 +10,7 @@ export const READY_PREFIX = "HEYTIMOTHY_ENGINE_READY ";
 const home = homeDir();
 const settings = loadSettings(settingsFile(home));
 const store = new Store(databaseFile(home));
+store.failInterruptedRuns();
 // The app passes its own token in; one made here is printed once, for running by hand.
 const givenToken = process.env.HEYTIMOTHY_TOKEN;
 const token = givenToken ?? randomBytes(32).toString("hex");

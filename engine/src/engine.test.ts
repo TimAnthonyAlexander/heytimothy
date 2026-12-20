@@ -17,7 +17,7 @@ describe("settings", () => {
     test("a file overrides only what it sets, and only with the right type", () => {
         const file = join(tmp(), "settings.json");
         writeFileSync(file, JSON.stringify({ models: { thin: "claude-sonnet-5-5", extra: 1 }, dario: { baseUrl: 42 }, unknown: true }));
-        expect(loadSettings(file)).toEqual({ dario: { baseUrl: "http://localhost:3456" }, models: { thin: "claude-sonnet-5-5" } });
+        expect(loadSettings(file)).toEqual({ dario: { baseUrl: "http://localhost:3456" }, models: { thin: "claude-sonnet-5-5", dreamer: "claude-haiku-5-5" } });
     });
 
     test("broken JSON is an error naming the file", () => {
@@ -49,7 +49,7 @@ describe("store", () => {
 
 describe("dario request", () => {
     test("opens with the two passthrough marker blocks", () => {
-        const body = buildRequestBody({ baseUrl: "x", model: "claude-haiku-5-5", system: "Job.", prompt: "Hi", maxTokens: 10 });
+        const body = buildRequestBody({ baseUrl: "x", model: "claude-haiku-5-5", system: "Job.", messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }], maxTokens: 10 });
         expect(body.system[0]!.text).toContain("x-anthropic-billing-header:");
         expect(body.system[1]!.text).toContain("Claude Agent SDK");
         expect(body.system[2]!.text).toBe("Job.");

@@ -5,13 +5,30 @@
 // replaces block 0 with its billing tag; block 1 must mention the Claude Agent SDK.
 const BILLING_BLOCK = "x-anthropic-billing-header: cc_entrypoint=sdk-cli;";
 const CLIENT_BLOCK =
-    "Hey Timothy calls the model over the Claude Agent SDK wire format: the Messages API. Each call has one focused job, stated below.";
+    "Hey Timothy calls the model over the Claude Agent SDK wire format: the Messages API with client-supplied tools. Each call has one focused job, stated below. The tools declared in this request are the complete set; call them by their exact names and parameters.";
 
-export interface DarioCall {
+export type ContentBlock =
+    | { type: "text"; text: string }
+    | { type: "tool_use"; id: string; name: string; input: unknown }
+    | { type: "tool_result"; tool_use_id: string; content: string; is_error?: boolean };
+
+export interface ChatMessage {
+    readonly role: "user" | "assistant";
+    readonly content: readonly ContentBlock[];
+}
+
+export interface ToolSpec {
+    readonly name: string;
+    readonly description: string;
+    readonly input_schema: Record<string, unknown>;
+}
+
+export interface DarioRequest {
     readonly baseUrl: string;
     readonly model: string;
     readonly system: string;
-    readonly prompt: string;
+    readonly messages: readonly ChatMessage[];
+    readonly tools?: readonly ToolSpec[];
     readonly maxTokens: number;
     readonly signal?: AbortSignal;
 }
@@ -23,8 +40,8 @@ export interface DarioUsage {
     readonly cacheWriteTokens: number;
 }
 
-export interface DarioReply {
-    readonly text: string;
+export interface DarioResponse {
+    readonly content: ContentBlock[];
     readonly model: string;
     readonly stopReason: string | null;
     readonly usage: DarioUsage;
@@ -42,7 +59,7 @@ export class DarioError extends Error {
 interface MessagesResponse {
     model?: string;
     stop_reason?: string | null;
-    content?: { type?: string; text?: string }[];
+    content?: ContentBlock[];
     usage?: {
         input_tokens?: number;
         output_tokens?: number;
@@ -52,23 +69,25 @@ interface MessagesResponse {
     error?: { message?: string };
 }
 
-export const buildRequestBody = (call: DarioCall) => ({
-    model: call.model,
-    max_tokens: call.maxTokens,
-    // Thin calls don't think: they are short and many, and thinking spends the reply budget.
+export const buildRequestBody = (req: DarioRequest) => ({
+    model: req.model,
+    max_tokens: req.maxTokens,
+    // Harness calls don't think: they are short and many, and a tool loop with thinking
+    // would have to replay signed thinking blocks (Ye does; copy that when a role needs it).
     thinking: { type: "disabled" },
     system: [
         { type: "text", text: BILLING_BLOCK },
         { type: "text", text: CLIENT_BLOCK },
-        { type: "text", text: call.system },
+        { type: "text", text: req.system },
     ],
-    messages: [{ role: "user", content: [{ type: "text", text: call.prompt }] }],
+    ...(req.tools?.length ? { tools: req.tools } : {}),
+    messages: req.messages,
 });
 
-export const askDario = async (call: DarioCall): Promise<DarioReply> => {
+export const callDario = async (req: DarioRequest): Promise<DarioResponse> => {
     let res: Response;
     try {
-        res = await fetch(`${call.baseUrl}/v1/messages`, {
+        res = await fetch(`${req.baseUrl}/v1/messages`, {
             method: "POST",
             headers: {
                 "content-type": "application/json",
@@ -79,24 +98,18 @@ export const askDario = async (call: DarioCall): Promise<DarioReply> => {
                 // Per-consumer attribution in dario's /analytics; never forwarded upstream.
                 "x-dario-consumer": "heytimothy",
             },
-            body: JSON.stringify(buildRequestBody(call)),
-            signal: call.signal,
+            body: JSON.stringify(buildRequestBody(req)),
+            signal: req.signal,
         });
     } catch (e) {
-        throw new DarioError(`dario did not answer at ${call.baseUrl}: ${(e as Error).message}`);
+        throw new DarioError(`dario did not answer at ${req.baseUrl}: ${(e as Error).message}`);
     }
     const json = (await res.json().catch(() => ({}))) as MessagesResponse;
-    if (!res.ok) {
-        throw new DarioError(json.error?.message ?? `dario answered ${res.status}`, res.status);
-    }
-    const text = (json.content ?? [])
-        .filter((b) => b.type === "text" && typeof b.text === "string")
-        .map((b) => b.text)
-        .join("");
+    if (!res.ok) throw new DarioError(json.error?.message ?? `dario answered ${res.status}`, res.status);
     const u = json.usage ?? {};
     return {
-        text,
-        model: json.model ?? call.model,
+        content: (json.content ?? []).filter((b) => b.type === "text" || b.type === "tool_use"),
+        model: json.model ?? req.model,
         stopReason: json.stop_reason ?? null,
         usage: {
             inputTokens: u.input_tokens ?? 0,
@@ -106,6 +119,12 @@ export const askDario = async (call: DarioCall): Promise<DarioReply> => {
         },
     };
 };
+
+export const textOf = (content: readonly ContentBlock[]): string =>
+    content
+        .filter((b): b is Extract<ContentBlock, { type: "text" }> => b.type === "text")
+        .map((b) => b.text)
+        .join("");
 
 export const darioHealth = async (baseUrl: string): Promise<{ ok: boolean; version?: string; detail?: string }> => {
     try {

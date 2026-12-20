@@ -1,10 +1,13 @@
 import { useState, type ElementType } from 'react'
-import { Box, Button, Typography } from '@mui/material'
-import { ChevronRight, MessageCircle, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
+import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material'
+import { ChevronRight, MessageCircle, Plus, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
 import { NavLink, Outlet, useMatches } from 'react-router'
+import { CreateProject } from './CreateProject'
 import { useEngineHealth } from './engine'
+import { useProjects } from './projects'
 import { TalkPanel } from './Talk'
 import { itemSx } from './ui/item'
+import { Mark } from './ui/Mark'
 
 const SIDEBAR_WIDTH = 240
 // The frame's band above the page: the breadcrumb and the page's actions sit on it
@@ -24,7 +27,8 @@ function storedTalkOpen(): boolean {
   }
 }
 
-export type RouteHandle = { title: string }
+/** A route's breadcrumb: a fixed title, or the project named by the route's `:id` */
+export type RouteHandle = { title: string } | { project: true }
 
 type NavItem = { to: string; label: string; icon: ElementType }
 
@@ -82,16 +86,52 @@ function EngineStatus() {
   )
 }
 
+function ProjectList() {
+  const { projects, error } = useProjects()
+  const [creating, setCreating] = useState(false)
+
+  return (
+    <>
+      <Box sx={{ display: 'flex', alignItems: 'center', pl: 1, pt: 2.5, pb: 0.5 }}>
+        <Typography variant="body2" color="textSecondary" sx={{ flex: 1 }}>
+          Projects
+        </Typography>
+        <Tooltip title="Add a project">
+          <IconButton aria-label="Add a project" size="small" onClick={() => setCreating(true)} sx={{ p: 0.5, color: 'text.secondary' }}>
+            <Plus size={14} />
+          </IconButton>
+        </Tooltip>
+      </Box>
+      {projects && projects.length > 0 ? (
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+          {projects.map((p) => (
+            <li key={p.id}>
+              <Box component={NavLink} to={`/projects/${p.id}`} sx={itemSx}>
+                <Mark text={p.name} />
+                <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {p.name}
+                </Box>
+              </Box>
+            </li>
+          ))}
+        </Box>
+      ) : (
+        <Typography color="textSecondary" sx={{ px: 1, minHeight: 30, display: 'flex', alignItems: 'center' }}>
+          {error ? "Projects didn't load" : projects ? 'No projects yet' : ' '}
+        </Typography>
+      )}
+      {creating && <CreateProject onClose={() => setCreating(false)} />}
+    </>
+  )
+}
+
 function Sidebar() {
   return (
     <Box component="nav" aria-label="Main" sx={{ height: '100%', display: 'flex', flexDirection: 'column', px: 1.25, pb: 1.25 }}>
       <Box data-tauri-drag-region sx={{ height: TITLE_BAR, flexShrink: 0 }} />
       <NavList items={TOP} />
 
-      <GroupLabel>Projects</GroupLabel>
-      <Typography color="textSecondary" sx={{ px: 1, minHeight: 30, display: 'flex', alignItems: 'center' }}>
-        No projects yet
-      </Typography>
+      <ProjectList />
 
       <GroupLabel>Timothy</GroupLabel>
       <NavList items={TIMOTHY} />
@@ -111,8 +151,14 @@ function Sidebar() {
 }
 
 function Crumbs() {
+  const { projects } = useProjects()
   const titles = useMatches()
-    .map((m) => (m.handle as RouteHandle | undefined)?.title)
+    .map((m) => {
+      const handle = m.handle as RouteHandle | undefined
+      if (!handle) return undefined
+      if ('title' in handle) return handle.title
+      return projects?.find((p) => String(p.id) === m.params.id)?.name
+    })
     .filter((t): t is string => !!t)
   return (
     <Box component="ol" aria-label="Breadcrumb" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, listStyle: 'none', m: 0, p: 0, minWidth: 0 }}>

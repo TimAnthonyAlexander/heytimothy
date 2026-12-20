@@ -93,6 +93,19 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - When things don't improve, AI decides whether it's the wrong direction, a small bug, or something else. LLMs shouldn't carry all the weight; it needs a healthy balance.
 - The detailed data is mostly for the human. LLMs get it roughly ("same users as last month", "double users since last week", "fewer complaints").
 
+### Projects
+- A project is: a name, a list of code folders, a list of document folders (all optional), a list of people, and eventually more.
+- Multi-repo projects exist. (Lairner today is just `~/lairner`; `lairner-api/-frontend/-ios` were the project until Dec 2025.)
+- Next build step (agreed): "one project, one dream": add projects (sidebar + page), a role runner that starts short-lived instances with per-role tools, and one dreamer that reads a project read-only and returns proposals shown on the project page.
+
+### Working on this repo
+- All testing that makes real model calls uses cheap Haiku models, to keep token use low.
+
+### MCP
+- Hey Timothy and Ye are two different projects. For LLM plumbing (MCP client, providers, etc.) we copy from Ye freely; that's fine. The coding work itself still runs in Ye.
+- MCP servers should work for the harness's LLM calls, most of them probably read-only.
+- Example: connecting the Tola MCP for task management in the future, but not every board member and every advisor may write to it.
+
 ### Shape of the software (all tentative)
 - Anything that is a personal-preference question (budget, rhythm, etc.) is configurable, with sane defaults.
 - **The core application starts with no server at all.** The harness makes LLM calls itself and triggers Ye's new mode (still to be built). Ye does the Ye work.

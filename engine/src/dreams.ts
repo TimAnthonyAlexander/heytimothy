@@ -1,0 +1,47 @@
+import { dreamerPrompt, dreamerRole } from "./roles/dreamer.ts";
+import { runRole } from "./roles/runner.ts";
+import type { Settings } from "./settings.ts";
+import type { DreamRun, Store } from "./store.ts";
+
+export class DreamError extends Error {
+    constructor(
+        message: string,
+        readonly code: "not_found" | "no_folders" | "already_dreaming",
+    ) {
+        super(message);
+    }
+}
+
+const running = new Map<number, Promise<void>>();
+
+/** Starts a dream for one project and returns at once; the run finishes in the background */
+export function startDream(projectId: number, deps: { readonly store: Store; readonly settings: Settings }): DreamRun {
+    const project = deps.store.getProject(projectId);
+    if (!project) throw new DreamError("No such project.", "not_found");
+    if (project.codeFolders.length + project.docFolders.length === 0) throw new DreamError("Add a code or document folder first.", "no_folders");
+    if (running.has(projectId)) throw new DreamError("Timothy is already dreaming about this project.", "already_dreaming");
+
+    const run = deps.store.startDreamRun(projectId);
+    const earlierTitles = deps.store.proposals(projectId).map((p) => p.title);
+    const work = runRole(dreamerRole(deps.settings.models.dreamer), dreamerPrompt({ project, earlierTitles }), project, {
+        baseUrl: deps.settings.dario.baseUrl,
+        store: deps.store,
+    })
+        .then((out) =>
+            deps.store.finishDreamRun(run.id, {
+                ok: out.result !== null,
+                error: out.error,
+                turns: out.turns,
+                inputTokens: out.usage.inputTokens + out.usage.cacheReadTokens + out.usage.cacheWriteTokens,
+                outputTokens: out.usage.outputTokens,
+                proposals: out.result ?? [],
+            }),
+        )
+        .catch((e: Error) => deps.store.finishDreamRun(run.id, { ok: false, error: e.message, turns: 0, inputTokens: 0, outputTokens: 0, proposals: [] }))
+        .finally(() => running.delete(projectId));
+    running.set(projectId, work);
+    return run;
+}
+
+/** For tests: wait until a project's dream is done */
+export const dreamSettled = (projectId: number): Promise<void> => running.get(projectId) ?? Promise.resolve();

@@ -1,8 +1,11 @@
-import { askDario, darioHealth, DarioError } from "./dario.ts";
+import { stat } from "node:fs/promises";
+import { isAbsolute, normalize } from "node:path";
+import { callDario, darioHealth, DarioError, textOf } from "./dario.ts";
+import { DreamError, startDream } from "./dreams.ts";
 import type { Settings } from "./settings.ts";
-import type { Store } from "./store.ts";
+import type { NewProject, Store } from "./store.ts";
 
-export const ENGINE_VERSION = "0.1.0";
+export const ENGINE_VERSION = "0.2.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server.
 const ALLOWED_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "http://localhost:1420", "http://127.0.0.1:1420"]);
@@ -37,6 +40,63 @@ const constantTimeEqual = (a: string, b: string): boolean => {
     return diff === 0;
 };
 
+class BadRequest extends Error {}
+
+const readBody = async (req: Request): Promise<Record<string, unknown>> => {
+    const body = await req.json().catch(() => null);
+    if (typeof body !== "object" || body === null || Array.isArray(body)) throw new BadRequest("body_must_be_an_object");
+    return body as Record<string, unknown>;
+};
+
+const stringList = (v: unknown, field: string, max: number): string[] => {
+    if (v === undefined) return [];
+    if (!Array.isArray(v) || v.length > max || !v.every((s) => typeof s === "string")) throw new BadRequest(`${field}_invalid`);
+    return [...new Set((v as string[]).map((s) => s.trim()).filter(Boolean))];
+};
+
+const folderList = async (v: unknown, field: string): Promise<string[]> => {
+    const paths = stringList(v, field, 20).map((p) => normalize(p).replace(/\/+$/, ""));
+    for (const p of paths) {
+        if (!isAbsolute(p)) throw new BadRequest(`${field}_not_absolute`);
+        const s = await stat(p).catch(() => null);
+        if (!s?.isDirectory()) throw new BadRequest(`${field}_not_a_folder`);
+    }
+    return paths;
+};
+
+const parseNewProject = async (body: Record<string, unknown>): Promise<NewProject> => {
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name || name.length > 80) throw new BadRequest("name_invalid");
+    const people = stringList(body.people, "people", 30);
+    if (people.some((p) => p.length > 60)) throw new BadRequest("people_invalid");
+    return { name, codeFolders: await folderList(body.codeFolders, "code_folders"), docFolders: await folderList(body.docFolders, "doc_folders"), people };
+};
+
+async function talk(req: Request, deps: EngineDeps): Promise<Response> {
+    const body = await readBody(req);
+    const message = typeof body.message === "string" ? body.message.trim() : "";
+    if (!message) return json(req, 400, { error: "message_required" });
+    if (message.length > 4000) return json(req, 400, { error: "message_too_long" });
+
+    const model = deps.settings.models.thin;
+    const started = performance.now();
+    try {
+        const reply = await callDario({
+            baseUrl: deps.settings.dario.baseUrl,
+            model,
+            system: TALK_SYSTEM,
+            messages: [{ role: "user", content: [{ type: "text", text: message }] }],
+            maxTokens: 400,
+            signal: req.signal,
+        });
+        deps.store.recordLlmCall({ purpose: "talk", model: reply.model, ...reply.usage, durationMs: Math.round(performance.now() - started), ok: true });
+        return json(req, 200, { text: textOf(reply.content), model: reply.model, usage: reply.usage });
+    } catch (e) {
+        deps.store.recordLlmCall({ purpose: "talk", model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, durationMs: Math.round(performance.now() - started), ok: false });
+        return json(req, e instanceof DarioError ? 502 : 500, { error: "llm_failed", detail: (e as Error).message });
+    }
+}
+
 export const handle = async (req: Request, deps: EngineDeps): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
 
@@ -44,49 +104,39 @@ export const handle = async (req: Request, deps: EngineDeps): Promise<Response> 
     if (!constantTimeEqual(auth, `Bearer ${deps.token}`)) return json(req, 401, { error: "unauthorized" });
 
     const { pathname } = new URL(req.url);
+    const projectMatch = pathname.match(/^\/projects\/(\d+)(\/dreams)?$/);
 
-    if (req.method === "GET" && pathname === "/health") {
-        return json(req, 200, {
-            ok: true,
-            version: ENGINE_VERSION,
-            dario: await darioHealth(deps.settings.dario.baseUrl),
-            llmCalls: deps.store.llmCallCount(),
-        });
-    }
-
-    if (req.method === "POST" && pathname === "/talk") {
-        const body = (await req.json().catch(() => null)) as { message?: unknown } | null;
-        const message = typeof body?.message === "string" ? body.message.trim() : "";
-        if (!message) return json(req, 400, { error: "message_required" });
-        if (message.length > 4000) return json(req, 400, { error: "message_too_long" });
-
-        const model = deps.settings.models.thin;
-        const started = performance.now();
-        try {
-            const reply = await askDario({
-                baseUrl: deps.settings.dario.baseUrl,
-                model,
-                system: TALK_SYSTEM,
-                prompt: message,
-                maxTokens: 400,
-                signal: req.signal,
-            });
-            deps.store.recordLlmCall({ purpose: "talk", model: reply.model, ...reply.usage, durationMs: Math.round(performance.now() - started), ok: true });
-            return json(req, 200, { text: reply.text, model: reply.model, usage: reply.usage });
-        } catch (e) {
-            deps.store.recordLlmCall({
-                purpose: "talk",
-                model,
-                inputTokens: 0,
-                outputTokens: 0,
-                cacheReadTokens: 0,
-                cacheWriteTokens: 0,
-                durationMs: Math.round(performance.now() - started),
-                ok: false,
-            });
-            const status = e instanceof DarioError ? 502 : 500;
-            return json(req, status, { error: "llm_failed", detail: (e as Error).message });
+    try {
+        if (req.method === "GET" && pathname === "/health") {
+            return json(req, 200, { ok: true, version: ENGINE_VERSION, dario: await darioHealth(deps.settings.dario.baseUrl), llmCalls: deps.store.llmCallCount() });
         }
+        if (req.method === "POST" && pathname === "/talk") return await talk(req, deps);
+
+        if (req.method === "GET" && pathname === "/projects") return json(req, 200, { projects: deps.store.listProjects() });
+        if (req.method === "POST" && pathname === "/projects") {
+            const project = deps.store.createProject(await parseNewProject(await readBody(req)));
+            return json(req, 201, { project });
+        }
+
+        if (projectMatch) {
+            const id = Number(projectMatch[1]);
+            const project = deps.store.getProject(id);
+            if (!project) return json(req, 404, { error: "project_not_found" });
+            if (req.method === "GET" && !projectMatch[2]) {
+                return json(req, 200, { project, proposals: deps.store.proposals(id), dreams: deps.store.dreamRuns(id) });
+            }
+            if (req.method === "POST" && projectMatch[2]) {
+                try {
+                    return json(req, 202, { dream: startDream(id, deps) });
+                } catch (e) {
+                    if (e instanceof DreamError) return json(req, e.code === "already_dreaming" ? 409 : 400, { error: e.code, detail: e.message });
+                    throw e;
+                }
+            }
+        }
+    } catch (e) {
+        if (e instanceof BadRequest) return json(req, 400, { error: e.message });
+        throw e;
     }
 
     return json(req, 404, { error: "not_found" });

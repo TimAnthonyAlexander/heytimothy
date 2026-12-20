@@ -58,9 +58,31 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T
 }
 
+export type NewProject = { name: string; codeFolders: string[]; docFolders: string[]; people: string[] }
+export type Project = NewProject & { id: number; createdAt: string }
+
+export type DreamRun = {
+  id: number
+  status: 'running' | 'done' | 'failed'
+  startedAt: string
+  finishedAt: string | null
+  error: string | null
+  turns: number
+  inputTokens: number
+  outputTokens: number
+}
+
+export type Proposal = { id: number; dreamRunId: number; title: string; what: string; why: string; createdAt: string }
+
+export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: DreamRun[] }
+
 export const engine = {
   health: () => request<Health>('/health'),
   talk: (message: string) => request<TalkReply>('/talk', { method: 'POST', body: JSON.stringify({ message }) }),
+  projects: () => request<{ projects: Project[] }>('/projects').then((r) => r.projects),
+  createProject: (input: NewProject) => request<{ project: Project }>('/projects', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.project),
+  project: (id: number) => request<ProjectPage>(`/projects/${id}`),
+  dream: (id: number) => request<{ dream: DreamRun }>(`/projects/${id}/dreams`, { method: 'POST' }).then((r) => r.dream),
 }
 
 /** The engine's health, asked at mount and every 30 s */

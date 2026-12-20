@@ -6,14 +6,17 @@ export interface Settings {
         readonly baseUrl: string;
     };
     readonly models: {
-        // One focused call with a short prompt: dreamers, advisors, evaluators.
+        // One focused call with a short prompt (Talk for now).
         readonly thin: string;
+        // Reads a project with tools and proposes ideas. Calls run without thinking,
+        // which Sonnet 5.5 refuses: a model there needs `thinking: disabled` support.
+        readonly dreamer: string;
     };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
     dario: { baseUrl: "http://localhost:3456" },
-    models: { thin: "claude-haiku-5-5" },
+    models: { thin: "claude-haiku-5-5", dreamer: "claude-haiku-5-5" },
 };
 
 type Plain = Record<string, unknown>;

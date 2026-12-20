@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { CssBaseline, ThemeProvider } from '@mui/material'
 import { createHashRouter, Navigate, RouterProvider } from 'react-router'
 import '@fontsource-variable/inter'
+import { ProjectPage } from './ProjectPage'
 import { Shell, type RouteHandle } from './Shell'
 import { MODE_STORAGE_KEY, theme } from './theme'
 import { EmptyState } from './ui/EmptyState'
@@ -22,6 +23,7 @@ const router = createHashRouter([
       { path: 'presentation', ...page('Presentation', "This week's presentation shows up here once Timothy has built something.") },
       { path: 'money', ...page('Money', "Your projects' allowances and what Timothy spent show up here.") },
       { path: 'settings', ...page('Settings', 'Nothing to set yet.') },
+      { path: 'projects/:id', element: <ProjectPage />, handle: { project: true } satisfies RouteHandle },
       { path: '*', element: <Navigate to="/freeze" replace /> },
     ],
   },
