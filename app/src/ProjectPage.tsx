@@ -3,6 +3,7 @@ import { Box, Button, Typography } from '@mui/material'
 import { FileText, Folder, Moon, Users } from 'lucide-react'
 import { useParams } from 'react-router'
 import { engine, type DreamRun, type ProjectPage as Page } from './engine'
+import { ProposalRow } from './ProposalRow'
 import { EmptyState } from './ui/EmptyState'
 
 const shortPath = (path: string) => path.replace(/^\/Users\/[^/]+/, '~')
@@ -121,15 +122,9 @@ export function ProjectPage() {
           </Typography>
         )}
 
-        <Box component="ul" sx={{ listStyle: 'none', m: 0, mt: 2, p: 0 }}>
+        <Box sx={{ mt: 2 }}>
           {page.proposals.map((p) => (
-            <Box component="li" key={p.id} sx={{ py: 2, borderTop: '1px solid var(--ui-hairline)' }}>
-              <Typography sx={{ fontWeight: 550 }}>{p.title}</Typography>
-              <Typography sx={{ mt: 0.5 }}>{p.what}</Typography>
-              <Typography color="textSecondary" sx={{ mt: 0.75 }}>
-                {p.why}
-              </Typography>
-            </Box>
+            <ProposalRow key={p.id} proposal={p} onChange={() => void load()} />
           ))}
         </Box>
       </Box>

@@ -170,6 +170,13 @@ Suggestions and observations from the assistant during the first brainstorm (202
 - Risk: presentation quality. If demos are dull, the weekly ritual dies.
 - Name reasoning: a character name fits a "being" better than a descriptive or invented name.
 
+### Weekly freeze, as built (assistant's choices from Tim's words, not confirmed)
+- Not deciding = defer (Tim's words). At close, undecided items within the project's bar go ahead (decided by "bar"); everything else waits. Items you deferred never go ahead on the bar. Business items never pass the bar.
+- Bar levels: nothing / only minor fixes (fix, ≤ S) / small fixes and features (≤ S) / anything (except business). Default: only minor fixes. Per project.
+- Proposals carry kind (fix/feature/business), size (XS/S/M/L) and urgent, set by the dreamer. Urgent ones get a banner with "Do it this week" / "Not now".
+- Defaults: opens Sunday 18:00, closes by itself after 24 h. "Postpone a day" moves a coming freeze a day, or keeps an open one open a day longer. A missed freeze (app off) opens as soon as the engine runs; one opened by hand up to 4 days early counts as that week's.
+- You can decide on proposals any time, not only during the freeze. Dreams started by hand still run during a freeze.
+
 ### Code observations (2026-12-20, may be outdated)
 - Ye's agent loop (`~/ye/src/pipeline`) doesn't import the TUI. It emits an event stream; approvals are events with reply callbacks. `ye -p` (headless) and subagents already run the same loop without the TUI.
 - Ye's session control (queueing, wakeups, always-allow, hooks) lives inside the React component `~/ye/src/components/app.tsx`. A daemon that doesn't touch it can't break the TUI, but would need its own controller.

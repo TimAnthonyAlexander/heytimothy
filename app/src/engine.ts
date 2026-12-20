@@ -72,7 +72,37 @@ export type DreamRun = {
   outputTokens: number
 }
 
-export type Proposal = { id: number; dreamRunId: number; title: string; what: string; why: string; createdAt: string }
+export type ProposalStatus = 'open' | 'deferred' | 'go' | 'vetoed'
+
+export type Proposal = {
+  id: number
+  projectId: number
+  dreamRunId: number
+  title: string
+  what: string
+  why: string
+  kind: 'fix' | 'feature' | 'business'
+  size: 'XS' | 'S' | 'M' | 'L'
+  urgent: boolean
+  status: ProposalStatus
+  deferrals: number
+  decidedAt: string | null
+  decidedBy: 'you' | 'bar' | null
+  createdAt: string
+}
+
+export type Bar = 'nothing' | 'minor_fixes' | 'small_features' | 'anything'
+
+export type Freeze = { id: number; openedAt: string; closesAt: string; closedAt: string | null; closedBy: 'you' | 'auto' | null }
+
+export type FreezeOverview = {
+  freeze: Freeze | null
+  nextAt: string | null
+  projects: { project: Project; bar: Bar; waiting: Proposal[]; decided: Proposal[] }[]
+  urgent: Proposal[]
+}
+
+export type Decision = 'go' | 'defer' | 'veto' | 'undo' | 'not_now'
 
 export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: DreamRun[] }
 
@@ -95,7 +125,15 @@ export type Setting = {
 
 const put = (path: string, value: SettingValue | null) => ({ method: 'PUT', body: JSON.stringify({ path, value }) })
 
+const post = { method: 'POST', body: '{}' }
+
 export const engine = {
+  freeze: () => request<FreezeOverview>('/freeze'),
+  openFreeze: () => request<FreezeOverview>('/freeze/open', post),
+  closeFreeze: () => request<FreezeOverview>('/freeze/close', post),
+  postponeFreeze: () => request<FreezeOverview>('/freeze/postpone', post),
+  decide: (id: number, decision: Decision) =>
+    request<{ proposal: Proposal }>(`/proposals/${id}/decision`, { method: 'POST', body: JSON.stringify({ decision }) }).then((r) => r.proposal),
   settings: () => request<{ settings: Setting[] }>('/settings').then((r) => r.settings),
   setSetting: (path: string, value: SettingValue | null) => request<{ settings: Setting[] }>('/settings', put(path, value)).then((r) => r.settings),
   projectSettings: (id: number) => request<{ settings: Setting[] }>(`/projects/${id}/settings`).then((r) => r.settings),
