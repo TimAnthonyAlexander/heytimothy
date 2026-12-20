@@ -108,13 +108,12 @@ export type Build = {
   id: number
   proposalId: number
   branch: string
-  baseBranch: string
   status: 'running' | 'done' | 'failed'
   startedAt: string
   finishedAt: string | null
   error: string | null
   summary: string | null
-  commits: number
+  branches: { repo: string; branch: string; base: string; commits: number }[]
   problems: string[]
   model: string
 }

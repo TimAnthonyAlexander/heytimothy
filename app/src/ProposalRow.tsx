@@ -9,18 +9,20 @@ const chip = { display: 'inline-flex', alignItems: 'center', height: 20, px: 0.7
 
 const choiceOf = (p: Proposal): Decision | null => (p.status === 'go' ? 'go' : p.status === 'deferred' ? 'defer' : p.status === 'vetoed' ? 'veto' : null)
 
+const repoName = (repo: string) => repo.split('/').pop()
+
 function BuildStatus({ build }: { build: Build }) {
-  const line =
-    build.status === 'running'
-      ? `Building on ${build.branch}…`
-      : build.status === 'done'
-        ? `Built on ${build.branch} · ${build.commits} ${build.commits === 1 ? 'commit' : 'commits'}`
-        : `The build failed: ${build.error ?? 'no reason given'}${build.commits > 0 ? ` (${build.commits} commits on ${build.branch})` : ''}`
+  const line = build.status === 'running' ? 'Building…' : build.status === 'done' ? 'Built' : `The build failed: ${build.error ?? 'no reason given'}`
   return (
     <Box sx={{ mt: 1 }}>
       <Typography variant="body2" color={build.status === 'failed' ? 'primary' : 'textSecondary'}>
         {line}
       </Typography>
+      {build.branches.map((b) => (
+        <Typography key={b.repo + b.branch} variant="body2" color="textSecondary">
+          {repoName(b.repo)}: {b.branch} · {b.commits} {b.commits === 1 ? 'commit' : 'commits'} over {b.base}
+        </Typography>
+      ))}
       {build.summary && <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: 'pre-wrap' }}>{build.summary}</Typography>}
       {build.problems.map((p) => (
         <Typography key={p} variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>

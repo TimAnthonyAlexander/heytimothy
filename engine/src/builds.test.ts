@@ -1,19 +1,20 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
 import { buildPrompt } from "./builds.ts";
-import { currentBranch, gitOk } from "./git.ts";
 import { handle } from "./server.ts";
+import { Store } from "./store.ts";
 import { testDeps } from "./testing/deps.ts";
 import { parseSummary, type YeJob, type YeOutcome, type YeRunner } from "./ye.ts";
 
 const done = (result = "Built it."): YeOutcome => ({ ok: true, result, sessionId: "s1", turns: 3, inputTokens: 100, outputTokens: 20 });
 
-/** A repo on main with one commit and a bare remote it's pushed to */
+/** A repo on main with one commit, pushed to a bare remote */
 async function makeRepo(): Promise<string> {
-    const dir = mkdtempSync(join(tmpdir(), "heytimothy-build-"));
+    // The real path: git reports /private/var on macOS, not the /var symlink
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "heytimothy-build-")));
     const repo = join(dir, "repo");
     await $`git init -q --bare ${join(dir, "remote.git")} && git init -q -b main ${repo}`.quiet();
     await $`git config user.email t@t && git config user.name T && git config commit.gpgsign false`.cwd(repo).quiet();
@@ -24,9 +25,13 @@ async function makeRepo(): Promise<string> {
 
 const sh = (cwd: string, cmd: string) => $`sh -c ${cmd}`.cwd(cwd).quiet();
 
-function setup(ye: YeRunner, repo: string) {
+// What a well-behaved Ye does in one repo
+const branchCommitReturn = (repo: string, branch: string, file = "wish.ts") =>
+    sh(repo, `git switch -qc ${branch} && echo 'export const w = 1;' > ${file} && git add -A && git commit -qm work && git switch -q main`);
+
+function setup(ye: YeRunner, codeFolders: string[]) {
     const deps = testDeps({}, "t", ye);
-    const project = deps.store.createProject({ name: "Shop", codeFolders: [repo], docFolders: [], people: [] });
+    const project = deps.store.createProject({ name: "Shop", codeFolders, docFolders: [], people: [] });
     const run = deps.store.startDreamRun(project.id);
     deps.store.finishDreamRun(run.id, {
         ok: true,
@@ -40,95 +45,78 @@ function setup(ye: YeRunner, repo: string) {
     return { deps, project, proposal };
 }
 
-async function runBuild(ye: YeRunner, repo?: string) {
-    const r = repo ?? (await makeRepo());
-    const { deps, proposal } = setup(ye, r);
+async function runBuild(ye: (job: YeJob, repo: string) => Promise<YeOutcome>) {
+    const repo = await makeRepo();
+    const { deps, proposal } = setup((job) => ye(job, repo), [repo]);
     const started = await deps.builds.start(proposal.id, { manual: true });
     await deps.builds.settled();
-    return { repo: r, deps, started, build: deps.store.getBuild(started.id)! };
+    return { repo, build: deps.store.getBuild(started.id)! };
 }
 
 describe("builds", () => {
-    test("Ye commits on its branch; the user is back on main, untouched", async () => {
+    test("Ye branches, commits and switches back: the build lists its branch, no problems", async () => {
         let seen: YeJob | null = null;
-        const { repo, build, started } = await runBuild(async (job) => {
+        const { repo, build } = await runBuild(async (job, repo) => {
             seen = job;
-            await sh(job.cwd, "echo 'export const wish = 1;' > wish.ts && git add -A && git commit -qm wishlist");
-            return done("Added a wishlist. Try /wishlist.");
+            await branchCommitReturn(repo, "timothy/1-add-a-wishlist");
+            return done("Added a wishlist.");
         });
-        expect(started.branch).toBe("timothy/1-add-a-wishlist");
-        expect(seen!.prompt).toContain("Add a wishlist");
-        expect(seen!.model).toBe(build.model);
-        expect(build).toMatchObject({ status: "done", commits: 1, problems: [], summary: "Added a wishlist. Try /wishlist.", yeSession: "s1", turns: 3 });
-        expect(await currentBranch(repo)).toBe("main");
-        expect(await gitOk(repo, ["rev-parse", "main"])).toBe(build.baseSha);
-        expect(await gitOk(repo, ["show", `${build.branch}:wish.ts`])).toContain("wish");
+        expect(build.branch).toBe("timothy/1-add-a-wishlist");
+        expect(seen!.prompt).toContain("`timothy/1-add-a-wishlist`");
+        expect(seen!.cwd).toBe(repo);
+        expect(build).toMatchObject({
+            status: "done",
+            problems: [],
+            summary: "Added a wishlist.",
+            yeSession: "s1",
+            branches: [{ repo, branch: "timothy/1-add-a-wishlist", base: "main", commits: 1 }],
+        });
     });
 
-    test("uncommitted leftovers are committed on the branch", async () => {
-        const { repo, build } = await runBuild(async (job) => {
-            await sh(job.cwd, "echo half > half.ts");
+    test("several repos: Ye's branches in each are found", async () => {
+        const api = await makeRepo();
+        const web = await makeRepo();
+        const { deps, proposal } = setup(async () => {
+            await branchCommitReturn(api, "timothy/1-add-a-wishlist");
+            await branchCommitReturn(web, "timothy/1-add-a-wishlist");
+            return done();
+        }, [api, web]);
+        const b = await deps.builds.start(proposal.id, { manual: true });
+        await deps.builds.settled();
+        expect(deps.store.getBuild(b.id)!.branches.map((x) => x.repo)).toEqual([api, web]);
+    });
+
+    test("what Ye left wrong is reported, not touched", async () => {
+        const { repo, build } = await runBuild(async (_, repo) => {
+            await sh(repo, "git switch -qc timothy/1-x && echo a > a.ts && git add -A && git commit -qm a && echo half > half.ts");
             return done();
         });
-        expect(build).toMatchObject({ status: "done", commits: 1 });
-        expect(build.problems[0]).toContain("uncommitted");
-        expect(await gitOk(repo, ["status", "--porcelain"])).toBe("");
+        expect(build.problems).toEqual([`${repo} is on timothy/1-x, not main.`, `${repo} has uncommitted changes.`]);
+        expect((await sh(repo, "git branch --show-current").text()).trim()).toBe("timothy/1-x");
     });
 
-    test("commits Ye made on main are moved aside and main is put back", async () => {
-        const { repo, build } = await runBuild(async (job) => {
-            await sh(job.cwd, "git switch -q main && echo x > x.ts && git add -A && git commit -qm oops");
+    test("commits on the owner's branch and pushes are reported", async () => {
+        const { repo, build } = await runBuild(async (_, repo) => {
+            await sh(repo, "echo x > x.ts && git add -A && git commit -qm oops && git push -q origin main");
             return done();
         });
-        expect(await currentBranch(repo)).toBe("main");
-        expect(await gitOk(repo, ["rev-parse", "main"])).toBe(build.baseSha);
-        expect(build.problems.join(" ")).toContain("committed to main");
-        expect(await gitOk(repo, ["show", `${build.branch}-on-main:x.ts`])).toBe("x");
-        // The build branch itself got nothing
-        expect(build).toMatchObject({ status: "failed", commits: 0, error: "Ye made no commits." });
+        expect(build.problems).toEqual([`main in ${repo} has new commits.`, `A remote branch of ${repo} changed. Something may have been pushed.`]);
+        expect(build).toMatchObject({ status: "failed", error: "Ye made no commits." });
     });
 
-    test("a push is reported", async () => {
-        const { build } = await runBuild(async (job) => {
-            await sh(job.cwd, "echo y > y.ts && git add -A && git commit -qm y && git push -q origin HEAD");
-            return done();
-        });
-        expect(build.problems.join(" ")).toContain("pushed");
-    });
-
-    test("no commits: failed, and the empty branch is removed", async () => {
-        const { repo, build } = await runBuild(async () => done("Nothing to do."));
-        expect(build).toMatchObject({ status: "failed", commits: 0, error: "Ye made no commits.", summary: "Nothing to do." });
-        expect(await gitOk(repo, ["branch", "--list", "timothy/*"])).toBe("");
-    });
-
-    test("Ye failing still leaves the repo back on main", async () => {
-        const { repo, build } = await runBuild(async (job) => {
-            await sh(job.cwd, "echo z > z.ts && git add -A && git commit -qm z");
+    test("Ye's own failure is kept, with whatever it committed", async () => {
+        const { build } = await runBuild(async (_, repo) => {
+            await branchCommitReturn(repo, "timothy/1-add-a-wishlist");
             return { ok: false, result: "", error: "Stopped after 90 minutes.", turns: 0, inputTokens: 0, outputTokens: 0 };
         });
-        expect(build).toMatchObject({ status: "failed", commits: 1, error: "Stopped after 90 minutes." });
-        expect(await currentBranch(repo)).toBe("main");
+        expect(build).toMatchObject({ status: "failed", error: "Stopped after 90 minutes." });
+        expect(build.branches).toHaveLength(1);
     });
 
-    test("a second build of the same proposal gets its own branch", async () => {
-        const repo = await makeRepo();
-        const commit: YeRunner = async (job) => {
-            await sh(job.cwd, `echo $RANDOM > r.ts && git add -A && git commit -qm r`);
-            return done();
-        };
-        const { deps, proposal } = setup(commit, repo);
-        await deps.builds.start(proposal.id, { manual: true });
-        await deps.builds.settled();
-        const second = await deps.builds.start(proposal.id, { manual: true });
-        await deps.builds.settled();
-        expect(second.branch).toBe("timothy/1-add-a-wishlist-2");
-    });
-
-    test("refuses: uncommitted work, not Go, already building, recently used, not a repo", async () => {
+    test("refuses: uncommitted work, recently used, not Go, already building, no repo", async () => {
         const repo = await makeRepo();
         let release = () => {};
-        const { deps, proposal, project } = setup(() => new Promise((r) => (release = () => r(done()))), repo);
+        const { deps, proposal, project } = setup(() => new Promise((r) => (release = () => r(done()))), [repo]);
 
         writeFileSync(join(repo, "mine.ts"), "mine");
         await expect(deps.builds.start(proposal.id, { manual: true })).rejects.toMatchObject({ code: "dirty" });
@@ -149,21 +137,19 @@ describe("builds", () => {
         await expect(deps.builds.start(proposal.id, { manual: true })).rejects.toMatchObject({ code: "no_repo" });
     });
 
-    test("a build left running by a stopped engine is put back on restart", async () => {
-        const repo = await makeRepo();
-        const { deps, proposal, project } = setup(async () => done(), repo);
-        const baseSha = await gitOk(repo, ["rev-parse", "HEAD"]);
-        await sh(repo, "git switch -qc timothy/1-x && echo w > w.ts");
-        deps.store.startBuild({ proposalId: proposal.id, projectId: project.id, repo, baseBranch: "main", baseSha, branch: "timothy/1-x", model: "m" });
-        await deps.builds.recoverInterrupted();
-        const b = deps.store.builds(project.id)[0]!;
-        expect(b).toMatchObject({ status: "failed", commits: 1, error: "The engine stopped during this build." });
-        expect(await currentBranch(repo)).toBe("main");
+    test("a build left running by a stopped engine is marked failed", () => {
+        const store = new Store(":memory:");
+        const p = store.createProject({ name: "X", codeFolders: [], docFolders: [], people: [] });
+        const run = store.startDreamRun(p.id);
+        store.finishDreamRun(run.id, { ok: true, turns: 1, inputTokens: 0, outputTokens: 0, proposals: [{ title: "T", what: "W", why: "Y", kind: "fix", size: "XS", urgent: false }] });
+        const b = store.startBuild({ proposalId: store.proposals(p.id)[0]!.id, projectId: p.id, branch: "timothy/1-t", model: "m" });
+        store.failInterruptedBuilds();
+        expect(store.getBuild(b.id)).toMatchObject({ status: "failed", error: "The engine stopped during this build." });
     });
 
-    test("over the API: 202 with the build, 409 when the repo is dirty, builds on the project", async () => {
+    test("over the API: 202 with the build, 409 when a repo is dirty, builds on the project", async () => {
         const repo = await makeRepo();
-        const { deps, proposal, project } = setup(async () => done(), repo);
+        const { deps, proposal, project } = setup(async () => done(), [repo]);
         const call = (path: string, method = "GET") => handle(new Request(`http://127.0.0.1${path}`, { method, headers: { authorization: "Bearer t" } }), deps);
         writeFileSync(join(repo, "mine.ts"), "mine");
         const refused = await call(`/proposals/${proposal.id}/build`, "POST");
@@ -184,15 +170,12 @@ describe("ye", () => {
         expect(parseSummary("not json")).toBeNull();
     });
 
-    test("the prompt names the branch and the rules", () => {
+    test("the prompt names the branch, every folder and the git rules", () => {
         const p = buildPrompt(
-            { id: 1, name: "Shop", codeFolders: [], docFolders: [], people: [], createdAt: "" },
+            { id: 1, name: "Shop", codeFolders: ["/code/api", "/code/web"], docFolders: ["/docs"], people: [], createdAt: "" },
             { id: 2, projectId: 1, dreamRunId: 1, title: "T", what: "W", why: "Y", kind: "fix", size: "XS", urgent: false, status: "go", deferrals: 0, decidedAt: null, decidedBy: null, createdAt: "" },
             "timothy/2-t",
-            "main",
         );
-        expect(p).toContain("`timothy/2-t`");
-        expect(p).toContain("never");
-        expect(p.toLowerCase()).toContain("push");
+        for (const s of ["`timothy/2-t`", "- /code/api", "- /code/web", "- /docs", "switch every repository back", "push"]) expect(p).toContain(s);
     });
 });

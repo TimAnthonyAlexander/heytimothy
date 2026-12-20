@@ -62,6 +62,7 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - Uncommitted work in a project means that project gets no work, or the user is asked to clear it.
 - Problems like DB changes on a branch can be handled by the agent itself, e.g. back up the local DB, allow only easily reversible additions, or write a script that reverses its migrations. The balance between what the harness does and what is given to the LLM as requirements is a decision still to make.
 - Human and machine work in symbiosis: both share the project's goals and both can do a little for it.
+- Ye is competent; leverage that. The harness doesn't do git work (branches, commits, switching back). Ye is told and does it.
 - Approvals: Tim doesn't like them. Only big decisions are asked about; some business decisions may be. (?)
 
 ### Decisions, boards, advisors
@@ -145,7 +146,7 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 
 - `engine/`: the harness, TypeScript on Bun. A localhost HTTP server (random port, bearer token) with settings (`~/.heytimothy/settings.json`, only what differs from the defaults), a SQLite store (`~/.heytimothy/heytimothy.db`, numbered migrations in `src/store.ts`) and a dario client (`src/dario.ts`, shaped like Ye's so dario passes requests through). `bun test`, `bun run typecheck`.
 - `app/`: Tauri v2 + React + MUI (cleanism theme, accent `#b8481a`). Rust (`src-tauri/src/lib.rs`) starts the compiled engine as a sidecar, hands the UI its address and token (`engine_info`), and kills it on exit; the engine also exits when its stdin closes, so it never outlives the app.
-- Builds (`engine/src/builds.ts`): a Go'd proposal is built by the bundled Ye (`src/ye.ts`, headless, `YE_HOME=~/.heytimothy/ye`) on `timothy/<id>-<title>` in the project's first code folder. Afterwards the harness commits leftovers on the branch, puts back a base branch Ye committed to, switches the user back, reports pushes, and removes an empty branch. `bun run ye:build` in `app/` bundles Ye from `~/ye`.
+- Builds (`engine/src/builds.ts`): a Go'd proposal is built by the bundled Ye (`src/ye.ts`, headless, `YE_HOME=~/.heytimothy/ye`). Ye does all git work itself, in every repo of the project, on `timothy/<id>-<title>`. The harness only checks that the repos are clean before, and afterwards lists Ye's new branches and reports anything left wrong; it never changes git state. `bun run ye:build` in `app/` bundles Ye from `~/ye`.
 - Run the app: `cd app && bun run tauri dev` (builds the engine binary first). UI in a plain browser: `bun run engine:dev` and `bun run dev` in `app/`, then http://localhost:1420.
 
 ## Part 2: Inferred, not agreed (not rules)

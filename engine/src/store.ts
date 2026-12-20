@@ -86,21 +86,18 @@ const MIGRATIONS: readonly string[] = [
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
     );`,
-    // A build: Ye working on one Go'd proposal, on its own branch in the project's repo
+    // A build: Ye working on one Go'd proposal, on its own branches in the project's repos
     `CREATE TABLE build (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         proposal_id INTEGER NOT NULL REFERENCES proposal(id) ON DELETE CASCADE,
         project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
-        repo TEXT NOT NULL,
-        base_branch TEXT NOT NULL,
-        base_sha TEXT NOT NULL,
         branch TEXT NOT NULL,
         status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed')),
         started_at TEXT NOT NULL,
         finished_at TEXT,
         error TEXT,
         summary TEXT,
-        commits INTEGER NOT NULL DEFAULT 0,
+        branches TEXT NOT NULL DEFAULT '[]',
         problems TEXT NOT NULL DEFAULT '[]',
         model TEXT NOT NULL,
         ye_session TEXT,
@@ -172,11 +169,17 @@ export interface Proposal extends NewProposal {
 export interface NewBuild {
     readonly proposalId: number;
     readonly projectId: number;
-    readonly repo: string;
-    readonly baseBranch: string;
-    readonly baseSha: string;
+    // The branch name Ye was asked to use
     readonly branch: string;
     readonly model: string;
+}
+
+/** A branch Ye made in one repo, and how many commits it has over where that repo stood */
+export interface BuiltBranch {
+    readonly repo: string;
+    readonly branch: string;
+    readonly base: string;
+    readonly commits: number;
 }
 
 export interface Build extends NewBuild {
@@ -187,9 +190,8 @@ export interface Build extends NewBuild {
     readonly error: string | null;
     // Ye's own account of what it built and how to try it
     readonly summary: string | null;
-    // Commits on the branch; 0 means the branch was removed again
-    readonly commits: number;
-    // What the harness found and put right afterwards, in plain words
+    readonly branches: readonly BuiltBranch[];
+    // What the harness found wrong afterwards, in plain words
     readonly problems: readonly string[];
     readonly yeSession: string | null;
     readonly turns: number;
@@ -201,7 +203,7 @@ export interface BuildResult {
     readonly ok: boolean;
     readonly error?: string;
     readonly summary?: string;
-    readonly commits: number;
+    readonly branches: readonly BuiltBranch[];
     readonly problems: readonly string[];
     readonly yeSession?: string;
     readonly turns: number;
@@ -213,9 +215,6 @@ const toBuild = (r: Record<string, unknown>): Build => ({
     id: r.id as number,
     proposalId: r.proposal_id as number,
     projectId: r.project_id as number,
-    repo: r.repo as string,
-    baseBranch: r.base_branch as string,
-    baseSha: r.base_sha as string,
     branch: r.branch as string,
     model: r.model as string,
     status: r.status as Build["status"],
@@ -223,7 +222,7 @@ const toBuild = (r: Record<string, unknown>): Build => ({
     finishedAt: (r.finished_at as string | null) ?? null,
     error: (r.error as string | null) ?? null,
     summary: (r.summary as string | null) ?? null,
-    commits: r.commits as number,
+    branches: JSON.parse(r.branches as string) as BuiltBranch[],
     problems: JSON.parse(r.problems as string) as string[],
     yeSession: (r.ye_session as string | null) ?? null,
     turns: r.turns as number,
@@ -543,8 +542,8 @@ export class Store {
     startBuild(b: NewBuild): Build {
         const { id } = this.db
             .query(
-                `INSERT INTO build (proposal_id, project_id, repo, base_branch, base_sha, branch, model, status, started_at)
-                 VALUES ($proposalId, $projectId, $repo, $baseBranch, $baseSha, $branch, $model, 'running', $at) RETURNING id`,
+                `INSERT INTO build (proposal_id, project_id, branch, model, status, started_at)
+                 VALUES ($proposalId, $projectId, $branch, $model, 'running', $at) RETURNING id`,
             )
             .get({ ...b, at: now() }) as { id: number };
         return this.getBuild(id)!;
@@ -553,7 +552,7 @@ export class Store {
     finishBuild(id: number, r: BuildResult): Build {
         this.db
             .query(
-                `UPDATE build SET status = $status, finished_at = $at, error = $error, summary = $summary, commits = $commits,
+                `UPDATE build SET status = $status, finished_at = $at, error = $error, summary = $summary, branches = $branches,
                  problems = $problems, ye_session = $session, turns = $turns, input_tokens = $input, output_tokens = $output WHERE id = $id`,
             )
             .run({
@@ -562,7 +561,7 @@ export class Store {
                 at: now(),
                 error: r.error ?? null,
                 summary: r.summary ?? null,
-                commits: r.commits,
+                branches: JSON.stringify(r.branches),
                 problems: JSON.stringify(r.problems),
                 session: r.yeSession ?? null,
                 turns: r.turns,
@@ -581,8 +580,9 @@ export class Store {
         return (this.db.query("SELECT * FROM build WHERE project_id = $projectId ORDER BY id DESC LIMIT $limit").all({ projectId, limit }) as Record<string, unknown>[]).map(toBuild);
     }
 
-    runningBuilds(): Build[] {
-        return (this.db.query("SELECT * FROM build WHERE status = 'running' ORDER BY id").all() as Record<string, unknown>[]).map(toBuild);
+    // A build left 'running' by an engine that stopped mid-build never finishes on its own
+    failInterruptedBuilds(): void {
+        this.db.query("UPDATE build SET status = 'failed', finished_at = $at, error = 'The engine stopped during this build.' WHERE status = 'running'").run({ at: now() });
     }
 
     llmCallCount(): number {

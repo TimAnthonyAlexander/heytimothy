@@ -1,10 +1,9 @@
-// The implementor: Ye builds one Go'd proposal on its own branch of the project's repo.
-// The harness guarantees only what must never fail: the user's work is untouched, they end
-// up back on their branch, their branch doesn't move, nothing is pushed. Everything else is
-// instructions to Ye.
+// The implementor: Ye builds one Go'd proposal and does its own git work. The harness only
+// looks: before, that every repo is clean; after, which branches Ye made and whether it left
+// anything the way it shouldn't.
 import { currentBranch, git, gitOk, isClean, lastActivity, remoteRefs, repoRoot, slug } from "./git.ts";
 import type { SettingsService } from "./settings.ts";
-import type { Build, Project, Proposal, Store } from "./store.ts";
+import type { Build, BuiltBranch, Project, Proposal, Store } from "./store.ts";
 import type { YeOutcome, YeRunner } from "./ye.ts";
 
 export class BuildError extends Error {
@@ -16,7 +15,8 @@ export class BuildError extends Error {
     }
 }
 
-export function buildPrompt(project: Project, proposal: Proposal, branch: string, baseBranch: string): string {
+export function buildPrompt(project: Project, proposal: Proposal, branch: string): string {
+    const folders = (label: string, list: readonly string[]) => (list.length ? [`${label}:`, ...list.map((f) => `- ${f}`)] : []);
     return [
         `You are building one change in the project "${project.name}". The owner approved it; build it well and completely.`,
         "",
@@ -29,26 +29,35 @@ export function buildPrompt(project: Project, proposal: Proposal, branch: string
         "Why:",
         proposal.why,
         "",
+        ...folders("Code (each is, or is inside, a git repository)", project.codeFolders),
+        ...folders("Documents (read only)", project.docFolders),
+        "",
         "## Rules",
-        `- You are on the branch \`${branch}\`, made from \`${baseBranch}\`. Commit your work there in clear commits. Never switch branches, merge, rebase onto another branch, or push.`,
-        "- Read the project's notes (CLAUDE.md, YE.md, AGENTS.md, README) and follow its conventions.",
+        `- In every repository you change, make a branch \`${branch}\` from the branch it's on, and commit your work there in clear commits.`,
+        "- When you're done, switch every repository back to the branch it was on, with no uncommitted changes left.",
+        "- Never commit to the owner's branches, merge, rebase them, or push.",
+        "- Read each repository's notes (CLAUDE.md, YE.md, AGENTS.md, README) and follow its conventions.",
         "- Nothing real may happen: no emails, payments, deploys, messages or calls to production services.",
         "- Database changes must be easy to reverse: additions only, never dropping or rewriting data. Back up a local database before migrating it.",
-        "- Run the project's typecheck and tests if it has them, and fix what you broke.",
+        "- Run the typecheck and tests where they exist, and fix what you broke.",
         "- If the change turns out to be a bad idea or impossible, stop and say why instead of forcing it.",
         "",
-        "When you are done, end with a short summary for the owner: what you built, anything left undone, and how to try it.",
+        "End with a short summary for the owner: what you built, anything left undone, and how to try it.",
     ].join("\n");
 }
 
-interface Running {
-    readonly build: Build;
-    readonly remotesBefore: string;
-    readonly work: Promise<void>;
+interface RepoBefore {
+    readonly repo: string;
+    readonly branch: string;
+    readonly head: string;
+    readonly remotes: string;
+    readonly timothyBranches: string;
 }
 
+const timothyBranches = (repo: string) => gitOk(repo, ["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/timothy/"]);
+
 export class BuildService {
-    private current: Running | null = null;
+    private current: Promise<void> | null = null;
 
     constructor(
         private readonly store: Store,
@@ -56,7 +65,7 @@ export class BuildService {
         private readonly runYe: YeRunner,
     ) {}
 
-    /** Checks it may build, makes the branch, and returns at once; Ye runs in the background */
+    /** Checks it may build and returns at once; Ye runs in the background */
     async start(proposalId: number, opts: { readonly manual: boolean }): Promise<Build> {
         const proposal = this.store.getProposal(proposalId);
         if (!proposal) throw new BuildError("No such proposal.", "not_found");
@@ -65,28 +74,27 @@ export class BuildService {
         const project = this.store.getProject(proposal.projectId)!;
         const settings = this.config.effective(project.id);
 
-        const folder = project.codeFolders[0];
-        const repo = folder ? await repoRoot(folder) : null;
-        if (!folder || !repo) throw new BuildError("The project's first code folder isn't a git repository.", "no_repo");
-        const baseBranch = await currentBranch(repo);
-        if (!baseBranch) throw new BuildError("The repository isn't on a branch.", "detached");
-        if (!(await isClean(repo))) throw new BuildError("The repository has uncommitted changes. Commit or stash them first.", "dirty");
-        if (!opts.manual) {
-            const quietFor = Date.now() / 1000 - (await lastActivity(repo));
-            if (quietFor < settings.build.quietMinutes * 60) throw new BuildError("You worked in this repository recently.", "recently_used");
+        const roots = await Promise.all(project.codeFolders.map(repoRoot));
+        const repos = [...new Set(roots.filter((r): r is string => r !== null))];
+        if (repos.length === 0) throw new BuildError("None of the project's code folders is a git repository.", "no_repo");
+        const before: RepoBefore[] = [];
+        for (const repo of repos) {
+            const branch = await currentBranch(repo);
+            if (!branch) throw new BuildError(`${repo} isn't on a branch.`, "detached");
+            if (!(await isClean(repo))) throw new BuildError(`${repo} has uncommitted changes. Commit or stash them first.`, "dirty");
+            if (!opts.manual && Date.now() / 1000 - (await lastActivity(repo)) < settings.build.quietMinutes * 60) {
+                throw new BuildError(`You worked in ${repo} recently.`, "recently_used");
+            }
+            before.push({ repo, branch, head: await gitOk(repo, ["rev-parse", "HEAD"]), remotes: await remoteRefs(repo), timothyBranches: await timothyBranches(repo) });
         }
 
-        const baseSha = await gitOk(repo, ["rev-parse", "HEAD"]);
-        const branch = await this.freeBranchName(repo, `timothy/${proposal.id}-${slug(proposal.title) || "build"}`);
-        const remotesBefore = await remoteRefs(repo);
-        await gitOk(repo, ["switch", "-c", branch]);
-
+        const branch = `timothy/${proposal.id}-${slug(proposal.title) || "build"}`;
         const { model, effort } = settings.models.implementor;
-        const build = this.store.startBuild({ proposalId, projectId: project.id, repo, baseBranch, baseSha, branch, model });
+        const build = this.store.startBuild({ proposalId, projectId: project.id, branch, model });
         const started = performance.now();
-        const work = this.runYe({
-            cwd: folder,
-            prompt: buildPrompt(project, proposal, branch, baseBranch),
+        this.current = this.runYe({
+            cwd: project.codeFolders[0]!,
+            prompt: buildPrompt(project, proposal, branch),
             model,
             effort,
             darioBaseUrl: settings.dario.baseUrl,
@@ -104,13 +112,14 @@ export class BuildService {
                     durationMs: Math.round(performance.now() - started),
                     ok: out.ok,
                 });
-                const end = await this.settle(build, remotesBefore).catch((e: Error) => ({ commits: 0, problems: [`Putting the repository back failed: ${e.message}`] }));
+                const { branches, problems } = await look(before).catch((e: Error) => ({ branches: [], problems: [`Couldn't look at the repositories: ${e.message}`] }));
+                const commits = branches.reduce((n, b) => n + b.commits, 0);
                 this.store.finishBuild(build.id, {
-                    ok: out.ok && end.commits > 0,
-                    error: out.error ?? (out.ok && end.commits === 0 ? "Ye made no commits." : undefined),
+                    ok: out.ok && commits > 0,
+                    error: out.error ?? (out.ok && commits === 0 ? "Ye made no commits." : undefined),
                     summary: out.result || undefined,
-                    commits: end.commits,
-                    problems: end.problems,
+                    branches,
+                    problems,
                     yeSession: out.sessionId,
                     turns: out.turns,
                     inputTokens: out.inputTokens,
@@ -120,64 +129,32 @@ export class BuildService {
             .finally(() => {
                 this.current = null;
             });
-        this.current = { build, remotesBefore, work };
         return build;
-    }
-
-    /** A build left running by an engine that stopped: put its repository back and close it */
-    async recoverInterrupted(): Promise<void> {
-        for (const build of this.store.runningBuilds()) {
-            const end = await this.settle(build, null).catch((e: Error) => ({ commits: 0, problems: [`Putting the repository back failed: ${e.message}`] }));
-            this.store.finishBuild(build.id, { ok: false, error: "The engine stopped during this build.", commits: end.commits, problems: end.problems, turns: 0, inputTokens: 0, outputTokens: 0 });
-        }
     }
 
     /** For tests: wait until the running build is done */
     settled(): Promise<void> {
-        return this.current?.work ?? Promise.resolve();
+        return this.current ?? Promise.resolve();
     }
+}
 
-    private async freeBranchName(repo: string, wanted: string): Promise<string> {
-        for (let n = 1; ; n++) {
-            const name = n === 1 ? wanted : `${wanted}-${n}`;
-            if ((await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${name}`])).code !== 0) return name;
+// What Ye left behind: its new branches, and anything that isn't the way it should be
+async function look(before: readonly RepoBefore[]): Promise<{ branches: BuiltBranch[]; problems: string[] }> {
+    const branches: BuiltBranch[] = [];
+    const problems: string[] = [];
+    for (const b of before) {
+        const known = new Set(b.timothyBranches.split("\n"));
+        for (const line of (await timothyBranches(b.repo)).split("\n").filter(Boolean)) {
+            if (known.has(line)) continue;
+            const name = line.split(" ")[0]!;
+            const commits = Number(await gitOk(b.repo, ["rev-list", "--count", `${b.head}..${name}`]));
+            if (commits > 0) branches.push({ repo: b.repo, branch: name, base: b.branch, commits });
         }
+        const on = await currentBranch(b.repo);
+        if (on !== b.branch) problems.push(`${b.repo} is on ${on ?? "no branch"}, not ${b.branch}.`);
+        if (!(await isClean(b.repo))) problems.push(`${b.repo} has uncommitted changes.`);
+        if ((await git(b.repo, ["rev-parse", `refs/heads/${b.branch}`])).out !== b.head) problems.push(`${b.branch} in ${b.repo} has new commits.`);
+        if ((await remoteRefs(b.repo)) !== b.remotes) problems.push(`A remote branch of ${b.repo} changed. Something may have been pushed.`);
     }
-
-    // The end state the harness guarantees, whatever Ye did
-    private async settle(build: Build, remotesBefore: string | null): Promise<{ commits: number; problems: string[] }> {
-        const { repo, branch, baseBranch, baseSha } = build;
-        const problems: string[] = [];
-
-        if (!(await isClean(repo))) {
-            const on = await currentBranch(repo);
-            const committed =
-                on === branch &&
-                (await git(repo, ["add", "-A"])).code === 0 &&
-                (await git(repo, ["commit", "-m", "Work Timothy's build left uncommitted"])).code === 0;
-            if (committed) problems.push("Ye left changes uncommitted. They're committed on the branch.");
-            else {
-                await gitOk(repo, ["stash", "push", "--include-untracked", "-m", `timothy build ${build.id}: left over`]);
-                problems.push(`Ye left changes it couldn't commit. They're in a stash named "timothy build ${build.id}: left over".`);
-            }
-        }
-
-        const baseNow = await gitOk(repo, ["rev-parse", `refs/heads/${baseBranch}`]);
-        if (baseNow !== baseSha) {
-            if ((await currentBranch(repo)) === baseBranch) await gitOk(repo, ["switch", "--detach"]);
-            const kept = `${branch}-on-${slug(baseBranch) || "base"}`;
-            await gitOk(repo, ["branch", "-f", kept, baseNow]);
-            await gitOk(repo, ["update-ref", `refs/heads/${baseBranch}`, baseSha, baseNow]);
-            problems.push(`Ye committed to ${baseBranch}. Those commits are on ${kept} now, and ${baseBranch} is back where it was.`);
-        }
-
-        if ((await currentBranch(repo)) !== baseBranch) await gitOk(repo, ["switch", baseBranch]);
-
-        if (remotesBefore !== null && (await remoteRefs(repo)) !== remotesBefore) problems.push("A remote branch changed during the build. Something may have been pushed.");
-
-        const exists = (await git(repo, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).code === 0;
-        const commits = exists ? Number(await gitOk(repo, ["rev-list", "--count", `${baseSha}..${branch}`])) : 0;
-        if (exists && commits === 0) await gitOk(repo, ["branch", "-D", branch]);
-        return { commits, problems };
-    }
+    return { branches, problems };
 }

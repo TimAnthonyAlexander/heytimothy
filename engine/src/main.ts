@@ -15,8 +15,8 @@ const store = new Store(databaseFile(home));
 store.failInterruptedRuns();
 const config = new SettingsService(settingsFile(home), store);
 const freeze = new FreezeService(store, config);
+store.failInterruptedBuilds();
 const builds = new BuildService(store, config, yeRunner(home));
-await builds.recoverInterrupted();
 // Opens the freeze when it's due and closes one whose time ran out
 freeze.tick();
 const ticker = setInterval(() => freeze.tick(), 60_000);
