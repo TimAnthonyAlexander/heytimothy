@@ -1,6 +1,6 @@
 import type { NewProposal, Project } from "../store.ts";
 import { projectReadTools, type ProjectScope } from "../tools/projectFiles.ts";
-import type { Role } from "./runner.ts";
+import type { Role, RoleModel } from "./runner.ts";
 
 const MAX_PROPOSALS = 5;
 
@@ -32,12 +32,14 @@ export const dreamerPrompt = ({ project, earlierTitles }: DreamerInput): string 
 
 const text = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() && v.trim().length <= max ? v.trim() : null);
 
-export const dreamerRole = (model: string): Role<ProjectScope, NewProposal[]> => ({
+export const dreamerRole = (choice: RoleModel): Role<ProjectScope, NewProposal[]> => ({
     id: "dreamer",
     system: SYSTEM,
-    model,
+    model: choice.model,
+    effort: choice.effort,
     maxTurns: 25,
-    maxTokens: 4096,
+    // Thinking at high effort shares this with the reply
+    maxTokens: 32_000,
     tools: projectReadTools,
     finish: {
         name: "submit_proposals",

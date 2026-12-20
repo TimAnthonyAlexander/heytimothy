@@ -35,6 +35,7 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
                 inputTokens: out.usage.inputTokens + out.usage.cacheReadTokens + out.usage.cacheWriteTokens,
                 outputTokens: out.usage.outputTokens,
                 proposals: out.result ?? [],
+                transcript: out.transcript,
             }),
         )
         .catch((e: Error) => deps.store.finishDreamRun(run.id, { ok: false, error: e.message, turns: 0, inputTokens: 0, outputTokens: 0, proposals: [] }))

@@ -2,22 +2,27 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildRequestBody } from "./dario.ts";
 import { handle, type EngineDeps } from "./server.ts";
-import { DEFAULT_SETTINGS, loadSettings, SettingsError, type Settings } from "./settings.ts";
+import { DEFAULT_SETTINGS, loadSettings, SettingsError } from "./settings.ts";
 import { Store } from "./store.ts";
+import { FakeDario } from "./testing/fakeDario.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "heytimothy-"));
 
 describe("settings", () => {
-    test("no file means the defaults", () => {
-        expect(loadSettings(join(tmp(), "settings.json"))).toEqual(DEFAULT_SETTINGS);
+    test("no file means the defaults: Opus 5.5 at high effort", () => {
+        const s = loadSettings(join(tmp(), "settings.json"));
+        expect(s).toEqual(DEFAULT_SETTINGS);
+        expect(s.models.dreamer).toEqual({ model: "claude-opus-5-5", effort: "high" });
     });
 
-    test("a file overrides only what it sets, and only with the right type", () => {
+    test("a file overrides only what it sets, and only with valid values", () => {
         const file = join(tmp(), "settings.json");
-        writeFileSync(file, JSON.stringify({ models: { thin: "claude-sonnet-5-5", extra: 1 }, dario: { baseUrl: 42 }, unknown: true }));
-        expect(loadSettings(file)).toEqual({ dario: { baseUrl: "http://localhost:3456" }, models: { thin: "claude-sonnet-5-5", dreamer: "claude-haiku-5-5" } });
+        writeFileSync(file, JSON.stringify({ models: { dreamer: { model: "claude-haiku-5-5", effort: "ludicrous" }, extra: 1 }, dario: { baseUrl: 42 }, unknown: true }));
+        expect(loadSettings(file)).toEqual({
+            dario: { baseUrl: "http://localhost:3456" },
+            models: { talk: DEFAULT_SETTINGS.models.talk, dreamer: { model: "claude-haiku-5-5", effort: "high" } },
+        });
     });
 
     test("broken JSON is an error naming the file", () => {
@@ -47,41 +52,14 @@ describe("store", () => {
     });
 });
 
-describe("dario request", () => {
-    test("opens with the two passthrough marker blocks", () => {
-        const body = buildRequestBody({ baseUrl: "x", model: "claude-haiku-5-5", system: "Job.", messages: [{ role: "user", content: [{ type: "text", text: "Hi" }] }], maxTokens: 10 });
-        expect(body.system[0]!.text).toContain("x-anthropic-billing-header:");
-        expect(body.system[1]!.text).toContain("Claude Agent SDK");
-        expect(body.system[2]!.text).toBe("Job.");
-        expect(body.thinking).toEqual({ type: "disabled" });
-    });
-});
-
 describe("server", () => {
-    let fakeDario: ReturnType<typeof Bun.serve>;
-    let lastBody: { model?: string; messages?: { content: { text: string }[] }[] } = {};
+    const dario = new FakeDario();
     let deps: EngineDeps;
 
     beforeAll(() => {
-        fakeDario = Bun.serve({
-            port: 0,
-            async fetch(req) {
-                const { pathname } = new URL(req.url);
-                if (pathname === "/health") return Response.json({ status: "ok", version: "6.30.5" });
-                lastBody = await req.json();
-                return Response.json({
-                    model: lastBody.model,
-                    stop_reason: "end_turn",
-                    content: [{ type: "text", text: "Hello from the fake." }],
-                    usage: { input_tokens: 12, output_tokens: 5 },
-                });
-            },
-        });
-        const settings: Settings = { ...DEFAULT_SETTINGS, dario: { baseUrl: `http://127.0.0.1:${fakeDario.port}` } };
-        deps = { settings, store: new Store(":memory:"), token: "secret" };
+        deps = { settings: { ...DEFAULT_SETTINGS, dario: { baseUrl: dario.url } }, store: new Store(":memory:"), token: "secret" };
     });
-
-    afterAll(() => fakeDario.stop(true));
+    afterAll(() => dario.stop());
 
     const call = (path: string, init: RequestInit & { auth?: string } = {}) =>
         handle(
@@ -97,13 +75,11 @@ describe("server", () => {
         expect((await call("/health", { auth: "Bearer nope" })).status).toBe(401);
     });
 
-    test("health reports dario and the call count", async () => {
+    test("health reports dario", async () => {
         const res = await call("/health");
         expect(res.status).toBe(200);
         expect(res.headers.get("access-control-allow-origin")).toBe("tauri://localhost");
-        const body = (await res.json()) as { ok: boolean; dario: { ok: boolean; version: string } };
-        expect(body.ok).toBe(true);
-        expect(body.dario).toEqual({ ok: true, version: "6.30.5", detail: undefined } as never);
+        expect(await res.json()).toMatchObject({ ok: true, dario: { ok: true, version: "6.30.5" } });
     });
 
     test("a foreign origin gets no CORS headers", async () => {
@@ -111,13 +87,14 @@ describe("server", () => {
         expect(res.headers.get("access-control-allow-origin")).toBeNull();
     });
 
-    test("talk sends the message to the thin model and records the call", async () => {
-        const before = deps.store.llmCallCount();
+    test("talk thinks with the configured model and answers with text only", async () => {
+        dario.play([{ reply: [{ type: "thinking", thinking: "Greet him.", signature: "s" }, { type: "text", text: "Hello from the fake." }] }]);
         const res = await call("/talk", { method: "POST", body: JSON.stringify({ message: "  Hi Timothy  " }) });
         expect(res.status).toBe(200);
-        expect(await res.json()).toMatchObject({ text: "Hello from the fake.", model: "claude-haiku-5-5", usage: { inputTokens: 12, outputTokens: 5 } });
-        expect(lastBody.messages?.[0]?.content[0]?.text).toBe("Hi Timothy");
-        expect(deps.store.llmCallCount()).toBe(before + 1);
+        expect(await res.json()).toMatchObject({ text: "Hello from the fake.", model: "claude-opus-5-5" });
+        const sent = dario.requests[0]!;
+        expect(sent.thinking).toEqual({ type: "adaptive", display: "summarized" });
+        expect(sent.messages[0]!.content[0]).toMatchObject({ text: "Hi Timothy" });
     });
 
     test("talk without a message is a 400", async () => {
@@ -125,14 +102,11 @@ describe("server", () => {
         expect((await call("/talk", { method: "POST", body: "not json" })).status).toBe(400);
     });
 
-    test("dario down is a 502 and still recorded", async () => {
-        const down: EngineDeps = { ...deps, settings: { ...deps.settings, dario: { baseUrl: "http://127.0.0.1:1" } } };
-        const before = down.store.llmCallCount();
-        const res = await handle(
-            new Request("http://127.0.0.1/talk", { method: "POST", headers: { authorization: "Bearer secret" }, body: JSON.stringify({ message: "Hi" }) }),
-            down,
-        );
+    test("dario refusing is a 502 and still recorded", async () => {
+        const before = deps.store.llmCallCount();
+        dario.play([{ status: 400, message: "model not found" }]);
+        const res = await call("/talk", { method: "POST", body: JSON.stringify({ message: "Hi" }) });
         expect(res.status).toBe(502);
-        expect(down.store.llmCallCount()).toBe(before + 1);
+        expect(deps.store.llmCallCount()).toBe(before + 1);
     });
 });

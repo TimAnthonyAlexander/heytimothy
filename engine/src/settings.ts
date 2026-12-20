@@ -1,22 +1,29 @@
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { isClaudeEffort, type ClaudeEffort } from "./claude/models.ts";
+
+export interface ModelChoice {
+    readonly model: string;
+    readonly effort: ClaudeEffort;
+}
 
 export interface Settings {
     readonly dario: {
         readonly baseUrl: string;
     };
+    // Which model each role runs on, and how hard it thinks.
     readonly models: {
-        // One focused call with a short prompt (Talk for now).
-        readonly thin: string;
-        // Reads a project with tools and proposes ideas. Calls run without thinking,
-        // which Sonnet 5.5 refuses: a model there needs `thinking: disabled` support.
-        readonly dreamer: string;
+        readonly talk: ModelChoice;
+        readonly dreamer: ModelChoice;
     };
 }
 
 export const DEFAULT_SETTINGS: Settings = {
     dario: { baseUrl: "http://localhost:3456" },
-    models: { thin: "claude-haiku-5-5", dreamer: "claude-haiku-5-5" },
+    models: {
+        talk: { model: "claude-opus-5-5", effort: "high" },
+        dreamer: { model: "claude-opus-5-5", effort: "high" },
+    },
 };
 
 type Plain = Record<string, unknown>;
@@ -31,6 +38,7 @@ const mergeKnown = (defaults: Plain, given: unknown): Plain => {
     for (const [key, value] of Object.entries(defaults)) {
         const candidate = given[key];
         if (isPlain(value)) out[key] = mergeKnown(value, candidate);
+        else if (key === "effort") out[key] = isClaudeEffort(candidate) ? candidate : value;
         else out[key] = typeof candidate === typeof value ? candidate : value;
     }
     return out;

@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute, normalize } from "node:path";
-import { callDario, darioHealth, DarioError, textOf } from "./dario.ts";
+import { callClaude, darioHealth, DarioError, textOf } from "./dario.ts";
 import { DreamError, startDream } from "./dreams.ts";
 import type { Settings } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
@@ -78,15 +78,17 @@ async function talk(req: Request, deps: EngineDeps): Promise<Response> {
     if (!message) return json(req, 400, { error: "message_required" });
     if (message.length > 4000) return json(req, 400, { error: "message_too_long" });
 
-    const model = deps.settings.models.thin;
+    const { model, effort } = deps.settings.models.talk;
     const started = performance.now();
     try {
-        const reply = await callDario({
+        const reply = await callClaude({
             baseUrl: deps.settings.dario.baseUrl,
             model,
+            effort,
+            thinking: true,
             system: TALK_SYSTEM,
             messages: [{ role: "user", content: [{ type: "text", text: message }] }],
-            maxTokens: 400,
+            maxTokens: 16_000,
             signal: req.signal,
         });
         deps.store.recordLlmCall({ purpose: "talk", model: reply.model, ...reply.usage, durationMs: Math.round(performance.now() - started), ok: true });

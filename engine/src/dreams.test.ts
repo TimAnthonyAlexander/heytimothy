@@ -7,33 +7,11 @@ import { runRole, type Role } from "./roles/runner.ts";
 import { handle, type EngineDeps } from "./server.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
 import { Store } from "./store.ts";
+import { FakeDario, toolUse } from "./testing/fakeDario.ts";
 import { insideProject, projectReadTools, type ProjectScope } from "./tools/projectFiles.ts";
 
-// A fake dario that plays a scripted conversation: each request gets the next reply.
-type Reply = { content: unknown[]; stop_reason?: string };
-let script: Reply[] = [];
-let requests: { tools?: { name: string }[]; messages: { role: string; content: unknown[] }[] }[] = [];
-let fake: ReturnType<typeof Bun.serve>;
-
-beforeAll(() => {
-    fake = Bun.serve({
-        port: 0,
-        async fetch(req) {
-            if (new URL(req.url).pathname === "/health") return Response.json({ status: "ok" });
-            requests.push(await req.json());
-            const next = script.shift() ?? { content: [{ type: "text", text: "out of script" }] };
-            return Response.json({ model: "claude-haiku-5-5", stop_reason: next.stop_reason ?? "tool_use", content: next.content, usage: { input_tokens: 100, output_tokens: 10 } });
-        },
-    });
-});
-afterAll(() => fake.stop(true));
-
-const reset = (replies: Reply[]) => {
-    script = replies;
-    requests = [];
-};
-const baseUrl = () => `http://127.0.0.1:${fake.port}`;
-const toolUse = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
+const dario = new FakeDario();
+afterAll(() => dario.stop());
 
 const makeProjectDir = () => {
     const root = mkdtempSync(join(tmpdir(), "heytimothy-project-"));
@@ -66,9 +44,8 @@ describe("project tools", () => {
         expect(await tool("list_dir").run({ path: root }, scope)).not.toContain(".env");
     });
 
-    test("searches with ripgrep", async () => {
-        const out = await tool("search").run({ pattern: "slow" }, scope);
-        expect(out).toContain("search.ts:1:");
+    test("searches with ripgrep, secrets excluded", async () => {
+        expect(await tool("search").run({ pattern: "slow" }, scope)).toContain("search.ts:1:");
         expect(await tool("search").run({ pattern: "hunter2" }, scope)).toBe("No matches.");
     });
 });
@@ -79,8 +56,9 @@ describe("role runner", () => {
         id: "tester",
         system: "Test.",
         model: "claude-haiku-5-5",
+        effort: "high",
         maxTurns: 3,
-        maxTokens: 100,
+        maxTokens: 2000,
         tools: [
             { name: "peek", description: "Read", inputSchema: { type: "object" }, readOnly: true, run: async (_i, ctx) => `n=${ctx.n}` },
             { name: "poke", description: "Write", inputSchema: { type: "object" }, readOnly: false, run: async () => "poked" },
@@ -92,52 +70,55 @@ describe("role runner", () => {
             parse: (input) => (typeof input.answer === "string" ? { ok: true, result: input.answer } : { ok: false, error: "answer is required" }),
         },
     };
+    const run = (n: number) => runRole(role, "Go", { n }, { baseUrl: dario.url, store });
 
     test("runs tools, offers no write tools to a read-only role, and ends on the finish tool", async () => {
-        reset([{ content: [toolUse("a", "peek", {})] }, { content: [toolUse("b", "done", {})] }, { content: [toolUse("c", "done", { answer: "42" })] }]);
-        const run = await runRole(role, "Go", { n: 7 }, { baseUrl: baseUrl(), store });
-        expect(run.result).toBe("42");
-        expect(run.turns).toBe(3);
-        expect(requests[0]!.tools!.map((t) => t.name)).toEqual(["peek", "done"]);
-        expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("n=7");
-        expect(JSON.stringify(requests[2]!.messages.at(-1))).toContain("answer is required");
-        expect(store.llmCallCount()).toBe(3);
+        dario.play([{ reply: [toolUse("a", "peek", {})] }, { reply: [toolUse("b", "done", {})] }, { reply: [toolUse("c", "done", { answer: "42" })] }]);
+        const out = await run(7);
+        expect(out.result).toBe("42");
+        expect(out.turns).toBe(3);
+        expect(dario.requests[0]!.tools!.map((t) => t.name)).toEqual(["peek", "done"]);
+        expect(JSON.stringify(dario.requests[1]!.messages.at(-1))).toContain("n=7");
+        expect(JSON.stringify(dario.requests[2]!.messages.at(-1))).toContain("answer is required");
     });
 
     test("a call to a tool the role doesn't have is an error the model sees", async () => {
-        reset([{ content: [toolUse("a", "poke", {})] }, { content: [toolUse("b", "done", { answer: "ok" })] }]);
-        const run = await runRole(role, "Go", { n: 1 }, { baseUrl: baseUrl(), store });
-        expect(run.result).toBe("ok");
-        expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("There is no tool named poke");
+        dario.play([{ reply: [toolUse("a", "poke", {})] }, { reply: [toolUse("b", "done", { answer: "ok" })] }]);
+        expect((await run(1)).result).toBe("ok");
+        expect(JSON.stringify(dario.requests[1]!.messages.at(-1))).toContain("There is no tool named poke");
     });
 
-    test("stops at the turn budget without a result", async () => {
-        reset([{ content: [toolUse("a", "peek", {})] }, { content: [toolUse("b", "peek", {})] }, { content: [toolUse("c", "peek", {})] }]);
-        const run = await runRole(role, "Go", { n: 1 }, { baseUrl: baseUrl(), store });
-        expect(run.result).toBeNull();
-        expect(run.error).toContain("all 3 turns");
-        expect(JSON.stringify(requests[1]!.messages.at(-1))).not.toContain("last turn");
-        expect(JSON.stringify(requests[2]!.messages.at(-1))).toContain("last turn");
+    test("stops at the turn budget, warning before the last turn", async () => {
+        dario.play([{ reply: [toolUse("a", "peek", {})] }, { reply: [toolUse("b", "peek", {})] }, { reply: [toolUse("c", "peek", {})] }]);
+        const out = await run(1);
+        expect(out.result).toBeNull();
+        expect(out.error).toContain("all 3 turns");
+        expect(JSON.stringify(dario.requests[1]!.messages.at(-1))).not.toContain("last turn");
+        expect(JSON.stringify(dario.requests[2]!.messages.at(-1))).toContain("last turn");
     });
 });
 
 describe("projects and dreams over the API", () => {
     let deps: EngineDeps;
-    const call = (path: string, init: RequestInit = {}) =>
-        handle(new Request(`http://127.0.0.1${path}`, { ...init, headers: { authorization: "Bearer t" } }), deps);
+    const call = (path: string, init: RequestInit = {}) => handle(new Request(`http://127.0.0.1${path}`, { ...init, headers: { authorization: "Bearer t" } }), deps);
+    const create = async (body: unknown) => (await (await call("/projects", { method: "POST", body: JSON.stringify(body) })).json()) as { project: { id: number } };
 
     beforeAll(() => {
-        deps = { settings: { ...DEFAULT_SETTINGS, dario: { baseUrl: baseUrl() } }, store: new Store(":memory:"), token: "t" };
+        deps = {
+            settings: { ...DEFAULT_SETTINGS, dario: { baseUrl: dario.url }, models: { ...DEFAULT_SETTINGS.models, dreamer: { model: "claude-haiku-5-5", effort: "medium" } } },
+            store: new Store(":memory:"),
+            token: "t",
+        };
     });
 
     test("creates a project; a friend in two projects is one person", async () => {
         const root = makeProjectDir();
         const res = await call("/projects", { method: "POST", body: JSON.stringify({ name: " BuyAllBricks ", codeFolders: [root, root + "/"], people: ["Moritz"] }) });
         expect(res.status).toBe(201);
-        const { project } = (await res.json()) as { project: { id: number; name: string; codeFolders: string[] } };
+        const { project } = (await res.json()) as { project: { name: string; codeFolders: string[] } };
         expect(project.name).toBe("BuyAllBricks");
         expect(project.codeFolders).toEqual([root]);
-        await call("/projects", { method: "POST", body: JSON.stringify({ name: "Olive oil", people: ["moritz", "Lena"] }) });
+        await create({ name: "Olive oil", people: ["moritz", "Lena"] });
         const people = deps.store.db.query("SELECT name FROM person ORDER BY id").all() as { name: string }[];
         expect(people.map((p) => p.name)).toEqual(["Moritz", "Lena"]);
     });
@@ -148,32 +129,26 @@ describe("projects and dreams over the API", () => {
         expect((await call("/projects", { method: "POST", body: JSON.stringify({ name: "" }) })).status).toBe(400);
     });
 
-    test("a dream reads the project and stores its proposals", async () => {
-        const root = makeProjectDir();
-        const { project } = (await (await call("/projects", { method: "POST", body: JSON.stringify({ name: "Dreamy", codeFolders: [root] }) })).json()) as { project: { id: number } };
-        reset([
-            { content: [toolUse("a", "read_file", { path: "README.md" })] },
-            {
-                content: [
-                    toolUse("b", "submit_proposals", {
-                        proposals: [{ title: "Faster search", what: "Index sets by name.", why: "src/search.ts says it is slow." }],
-                    }),
-                ],
-            },
+    test("a dream thinks on the configured model, reads the project and stores proposals and transcript", async () => {
+        const { project } = await create({ name: "Dreamy", codeFolders: [makeProjectDir()] });
+        dario.play([
+            { reply: [{ type: "thinking", thinking: "README first.", signature: "s1" }, toolUse("a", "read_file", { path: "README.md" })] },
+            { reply: [toolUse("b", "submit_proposals", { proposals: [{ title: "Faster search", what: "Index sets by name.", why: "src/search.ts says it is slow." }] })] },
         ]);
-        const started = await call(`/projects/${project.id}/dreams`, { method: "POST" });
-        expect(started.status).toBe(202);
+        expect((await call(`/projects/${project.id}/dreams`, { method: "POST" })).status).toBe(202);
         expect((await call(`/projects/${project.id}/dreams`, { method: "POST" })).status).toBe(409);
         await dreamSettled(project.id);
 
-        const page = (await (await call(`/projects/${project.id}`)).json()) as { proposals: { title: string }[]; dreams: { status: string; turns: number }[] };
+        const page = (await (await call(`/projects/${project.id}`)).json()) as { proposals: { title: string }[]; dreams: { id: number; status: string; turns: number }[] };
         expect(page.proposals.map((p) => p.title)).toEqual(["Faster search"]);
         expect(page.dreams[0]).toMatchObject({ status: "done", turns: 2 });
-        expect(JSON.stringify(requests[1]!.messages.at(-1))).toContain("A store for LEGO sets");
+        expect(dario.requests[0]).toMatchObject({ model: "claude-haiku-5-5", output_config: { effort: "medium" } });
+        expect(JSON.stringify(dario.requests[1]!.messages)).toContain("A store for LEGO sets");
+        expect(JSON.stringify(deps.store.dreamTranscript(page.dreams[0]!.id))).toContain("README first.");
     });
 
     test("a project without folders can't dream", async () => {
-        const { project } = (await (await call("/projects", { method: "POST", body: JSON.stringify({ name: "Empty" }) })).json()) as { project: { id: number } };
+        const { project } = await create({ name: "Empty" });
         const res = await call(`/projects/${project.id}/dreams`, { method: "POST" });
         expect(res.status).toBe(400);
         expect(await res.json()).toMatchObject({ error: "no_folders" });

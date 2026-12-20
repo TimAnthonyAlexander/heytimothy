@@ -100,6 +100,7 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 
 ### Working on this repo
 - All testing that makes real model calls uses cheap Haiku models, to keep token use low.
+- Real users will run Sonnet and Opus models, so expect much better output there than in Haiku tests.
 
 ### MCP
 - Hey Timothy and Ye are two different projects. For LLM plumbing (MCP client, providers, etc.) we copy from Ye freely; that's fine. The coding work itself still runs in Ye.

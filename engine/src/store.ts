@@ -58,6 +58,8 @@ const MIGRATIONS: readonly string[] = [
         why TEXT NOT NULL,
         created_at TEXT NOT NULL
     );`,
+    // The dreamer's whole conversation, thinking included
+    `ALTER TABLE dream_run ADD COLUMN transcript TEXT`,
 ];
 
 export interface NewProject {
@@ -98,6 +100,9 @@ export interface Proposal extends NewProposal {
 }
 
 const now = (): string => new Date().toISOString();
+
+// Everything but the transcript, which can be large and is read on its own
+const DREAM_RUN_COLUMNS = "id, project_id, status, started_at, finished_at, error, turns, input_tokens, output_tokens";
 
 const toDreamRun = (r: Record<string, unknown>): DreamRun => ({
     id: r.id as number,
@@ -217,14 +222,22 @@ export class Store {
 
     finishDreamRun(
         id: number,
-        result: { readonly ok: boolean; readonly error?: string; readonly turns: number; readonly inputTokens: number; readonly outputTokens: number; readonly proposals: readonly NewProposal[] },
+        result: {
+            readonly ok: boolean;
+            readonly error?: string;
+            readonly turns: number;
+            readonly inputTokens: number;
+            readonly outputTokens: number;
+            readonly proposals: readonly NewProposal[];
+            readonly transcript?: unknown;
+        },
     ): void {
         this.db.transaction(() => {
             const run = this.getDreamRun(id)!;
             this.db
                 .query(
                     `UPDATE dream_run SET status = $status, finished_at = $at, error = $error, turns = $turns,
-                     input_tokens = $input, output_tokens = $output WHERE id = $id`,
+                     input_tokens = $input, output_tokens = $output, transcript = $transcript WHERE id = $id`,
                 )
                 .run({
                     id,
@@ -234,6 +247,7 @@ export class Store {
                     turns: result.turns,
                     input: result.inputTokens,
                     output: result.outputTokens,
+                    transcript: result.transcript === undefined ? null : JSON.stringify(result.transcript),
                 });
             const insert = this.db.query(
                 "INSERT INTO proposal (project_id, dream_run_id, title, what, why, created_at) VALUES ($projectId, $runId, $title, $what, $why, $at)",
@@ -248,12 +262,17 @@ export class Store {
     }
 
     getDreamRun(id: number): DreamRun | null {
-        const row = this.db.query("SELECT * FROM dream_run WHERE id = $id").get({ id }) as Record<string, unknown> | null;
+        const row = this.db.query(`SELECT ${DREAM_RUN_COLUMNS} FROM dream_run WHERE id = $id`).get({ id }) as Record<string, unknown> | null;
         return row ? toDreamRun(row) : null;
     }
 
     dreamRuns(projectId: number, limit = 10): DreamRun[] {
-        return (this.db.query("SELECT * FROM dream_run WHERE project_id = $projectId ORDER BY id DESC LIMIT $limit").all({ projectId, limit }) as Record<string, unknown>[]).map(toDreamRun);
+        return (this.db.query(`SELECT ${DREAM_RUN_COLUMNS} FROM dream_run WHERE project_id = $projectId ORDER BY id DESC LIMIT $limit`).all({ projectId, limit }) as Record<string, unknown>[]).map(toDreamRun);
+    }
+
+    dreamTranscript(id: number): unknown {
+        const row = this.db.query("SELECT transcript FROM dream_run WHERE id = $id").get({ id }) as { transcript: string | null } | null;
+        return row?.transcript ? JSON.parse(row.transcript) : null;
     }
 
     proposals(projectId: number): Proposal[] {
