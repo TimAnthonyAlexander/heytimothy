@@ -60,6 +60,13 @@ const MIGRATIONS: readonly string[] = [
     );`,
     // The dreamer's whole conversation, thinking included
     `ALTER TABLE dream_run ADD COLUMN transcript TEXT`,
+    // A project's own settings, only those that differ from the central ones
+    `CREATE TABLE project_setting (
+        project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+        path TEXT NOT NULL,
+        value TEXT NOT NULL,
+        PRIMARY KEY (project_id, path)
+    )`,
 ];
 
 export interface NewProject {
@@ -173,18 +180,38 @@ export class Store {
             const { id } = this.db
                 .query("INSERT INTO project (name, created_at) VALUES ($name, $createdAt) RETURNING id")
                 .get({ name: input.name, createdAt }) as { id: number };
-            const folder = this.db.query("INSERT OR IGNORE INTO project_folder (project_id, kind, path, position) VALUES ($id, $kind, $path, $position)");
-            input.codeFolders.forEach((path, position) => folder.run({ id, kind: "code", path, position }));
-            input.docFolders.forEach((path, position) => folder.run({ id, kind: "docs", path, position }));
-            // A friend in several projects is one person: names match without case
-            const person = this.db.query("INSERT INTO person (name) VALUES ($name) ON CONFLICT (name) DO UPDATE SET name = name RETURNING id");
-            const member = this.db.query("INSERT OR IGNORE INTO project_person (project_id, person_id, position) VALUES ($id, $personId, $position)");
-            input.people.forEach((name, position) => {
-                const { id: personId } = person.get({ name }) as { id: number };
-                member.run({ id, personId, position });
-            });
+            this.addFoldersAndPeople(id, input);
             return this.getProject(id)!;
         })();
+    }
+
+    /** Replaces the project's name, folders and people (all given) */
+    updateProject(id: number, input: NewProject): Project | null {
+        if (!this.getProject(id)) return null;
+        return this.db.transaction(() => {
+            this.db.query("UPDATE project SET name = $name WHERE id = $id").run({ id, name: input.name });
+            this.db.query("DELETE FROM project_folder WHERE project_id = $id").run({ id });
+            this.db.query("DELETE FROM project_person WHERE project_id = $id").run({ id });
+            this.addFoldersAndPeople(id, input);
+            return this.getProject(id)!;
+        })();
+    }
+
+    deleteProject(id: number): boolean {
+        return this.db.query("DELETE FROM project WHERE id = $id").run({ id }).changes > 0;
+    }
+
+    private addFoldersAndPeople(id: number, input: NewProject): void {
+        const folder = this.db.query("INSERT OR IGNORE INTO project_folder (project_id, kind, path, position) VALUES ($id, $kind, $path, $position)");
+        input.codeFolders.forEach((path, position) => folder.run({ id, kind: "code", path, position }));
+        input.docFolders.forEach((path, position) => folder.run({ id, kind: "docs", path, position }));
+        // A friend in several projects is one person: names match without case
+        const person = this.db.query("INSERT INTO person (name) VALUES ($name) ON CONFLICT (name) DO UPDATE SET name = name RETURNING id");
+        const member = this.db.query("INSERT OR IGNORE INTO project_person (project_id, person_id, position) VALUES ($id, $personId, $position)");
+        input.people.forEach((name, position) => {
+            const { id: personId } = person.get({ name }) as { id: number };
+            member.run({ id, personId, position });
+        });
     }
 
     getProject(id: number): Project | null {
@@ -286,6 +313,21 @@ export class Store {
             why: r.why as string,
             createdAt: r.created_at as string,
         }));
+    }
+
+    projectSettings(projectId: number): Record<string, unknown> {
+        const rows = this.db.query("SELECT path, value FROM project_setting WHERE project_id = $projectId").all({ projectId }) as { path: string; value: string }[];
+        return Object.fromEntries(rows.map((r) => [r.path, JSON.parse(r.value)]));
+    }
+
+    setProjectSetting(projectId: number, path: string, value: string | number | boolean | null): void {
+        if (value === null) {
+            this.db.query("DELETE FROM project_setting WHERE project_id = $projectId AND path = $path").run({ projectId, path });
+            return;
+        }
+        this.db
+            .query("INSERT INTO project_setting (project_id, path, value) VALUES ($projectId, $path, $value) ON CONFLICT (project_id, path) DO UPDATE SET value = excluded.value")
+            .run({ projectId, path, value: JSON.stringify(value) });
     }
 
     llmCallCount(): number {

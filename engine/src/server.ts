@@ -2,10 +2,10 @@ import { stat } from "node:fs/promises";
 import { isAbsolute, normalize } from "node:path";
 import { callClaude, darioHealth, DarioError, textOf } from "./dario.ts";
 import { DreamError, startDream } from "./dreams.ts";
-import type { Settings } from "./settings.ts";
+import { SettingsError, type SettingsService } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
 
-export const ENGINE_VERSION = "0.2.0";
+export const ENGINE_VERSION = "0.3.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server.
 const ALLOWED_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "http://localhost:1420", "http://127.0.0.1:1420"]);
@@ -14,7 +14,7 @@ const TALK_SYSTEM =
     "You are Timothy, a stakeholder in the user's software projects. You propose; the user decides. Answer in at most two short sentences.";
 
 export interface EngineDeps {
-    readonly settings: Settings;
+    readonly config: SettingsService;
     readonly store: Store;
     readonly token: string;
 }
@@ -25,7 +25,7 @@ const corsHeaders = (req: Request): Record<string, string> => {
     return {
         "access-control-allow-origin": origin,
         "access-control-allow-headers": "authorization, content-type",
-        "access-control-allow-methods": "GET, POST, OPTIONS",
+        "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",
         vary: "origin",
     };
 };
@@ -64,12 +64,17 @@ const folderList = async (v: unknown, field: string): Promise<string[]> => {
     return paths;
 };
 
-const parseNewProject = async (body: Record<string, unknown>): Promise<NewProject> => {
+const parseProject = async (body: Record<string, unknown>): Promise<NewProject> => {
     const name = typeof body.name === "string" ? body.name.trim() : "";
     if (!name || name.length > 80) throw new BadRequest("name_invalid");
     const people = stringList(body.people, "people", 30);
     if (people.some((p) => p.length > 60)) throw new BadRequest("people_invalid");
     return { name, codeFolders: await folderList(body.codeFolders, "code_folders"), docFolders: await folderList(body.docFolders, "doc_folders"), people };
+};
+
+const settingChange = (body: Record<string, unknown>): { path: string; value: unknown } => {
+    if (typeof body.path !== "string" || !("value" in body)) throw new BadRequest("path_and_value_required");
+    return { path: body.path, value: body.value };
 };
 
 async function talk(req: Request, deps: EngineDeps): Promise<Response> {
@@ -78,11 +83,12 @@ async function talk(req: Request, deps: EngineDeps): Promise<Response> {
     if (!message) return json(req, 400, { error: "message_required" });
     if (message.length > 4000) return json(req, 400, { error: "message_too_long" });
 
-    const { model, effort } = deps.settings.models.talk;
+    const settings = deps.config.effective();
+    const { model, effort } = settings.models.talk;
     const started = performance.now();
     try {
         const reply = await callClaude({
-            baseUrl: deps.settings.dario.baseUrl,
+            baseUrl: settings.dario.baseUrl,
             model,
             effort,
             thinking: true,
@@ -99,47 +105,70 @@ async function talk(req: Request, deps: EngineDeps): Promise<Response> {
     }
 }
 
-export const handle = async (req: Request, deps: EngineDeps): Promise<Response> => {
-    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
-
-    const auth = req.headers.get("authorization") ?? "";
-    if (!constantTimeEqual(auth, `Bearer ${deps.token}`)) return json(req, 401, { error: "unauthorized" });
-
+async function route(req: Request, deps: EngineDeps): Promise<Response> {
     const { pathname } = new URL(req.url);
-    const projectMatch = pathname.match(/^\/projects\/(\d+)(\/dreams)?$/);
+    const m = req.method;
 
-    try {
-        if (req.method === "GET" && pathname === "/health") {
-            return json(req, 200, { ok: true, version: ENGINE_VERSION, dario: await darioHealth(deps.settings.dario.baseUrl), llmCalls: deps.store.llmCallCount() });
-        }
-        if (req.method === "POST" && pathname === "/talk") return await talk(req, deps);
+    if (m === "GET" && pathname === "/health") {
+        return json(req, 200, { ok: true, version: ENGINE_VERSION, dario: await darioHealth(deps.config.effective().dario.baseUrl), llmCalls: deps.store.llmCallCount() });
+    }
+    if (m === "POST" && pathname === "/talk") return talk(req, deps);
 
-        if (req.method === "GET" && pathname === "/projects") return json(req, 200, { projects: deps.store.listProjects() });
-        if (req.method === "POST" && pathname === "/projects") {
-            const project = deps.store.createProject(await parseNewProject(await readBody(req)));
-            return json(req, 201, { project });
+    if (pathname === "/settings") {
+        if (m === "GET") return json(req, 200, { settings: deps.config.describe() });
+        if (m === "PUT") {
+            const { path, value } = settingChange(await readBody(req));
+            deps.config.setCentral(path, value);
+            return json(req, 200, { settings: deps.config.describe() });
         }
-
-        if (projectMatch) {
-            const id = Number(projectMatch[1]);
-            const project = deps.store.getProject(id);
-            if (!project) return json(req, 404, { error: "project_not_found" });
-            if (req.method === "GET" && !projectMatch[2]) {
-                return json(req, 200, { project, proposals: deps.store.proposals(id), dreams: deps.store.dreamRuns(id) });
-            }
-            if (req.method === "POST" && projectMatch[2]) {
-                try {
-                    return json(req, 202, { dream: startDream(id, deps) });
-                } catch (e) {
-                    if (e instanceof DreamError) return json(req, e.code === "already_dreaming" ? 409 : 400, { error: e.code, detail: e.message });
-                    throw e;
-                }
-            }
-        }
-    } catch (e) {
-        if (e instanceof BadRequest) return json(req, 400, { error: e.message });
-        throw e;
     }
 
+    if (pathname === "/projects") {
+        if (m === "GET") return json(req, 200, { projects: deps.store.listProjects() });
+        if (m === "POST") return json(req, 201, { project: deps.store.createProject(await parseProject(await readBody(req))) });
+    }
+
+    const pm = pathname.match(/^\/projects\/(\d+)(?:\/(dreams|settings))?$/);
+    if (!pm) return json(req, 404, { error: "not_found" });
+    const id = Number(pm[1]);
+    const project = deps.store.getProject(id);
+    if (!project) return json(req, 404, { error: "project_not_found" });
+
+    switch (`${m} ${pm[2] ?? ""}`) {
+        case "GET ":
+            return json(req, 200, { project, proposals: deps.store.proposals(id), dreams: deps.store.dreamRuns(id) });
+        case "PATCH ":
+            return json(req, 200, { project: deps.store.updateProject(id, await parseProject({ ...project, ...(await readBody(req)) })) });
+        case "DELETE ":
+            deps.store.deleteProject(id);
+            return json(req, 200, { deleted: true });
+        case "POST dreams":
+            try {
+                return json(req, 202, { dream: startDream(id, deps) });
+            } catch (e) {
+                if (e instanceof DreamError) return json(req, e.code === "already_dreaming" ? 409 : 400, { error: e.code, detail: e.message });
+                throw e;
+            }
+        case "GET settings":
+            return json(req, 200, { settings: deps.config.describe(id) });
+        case "PUT settings": {
+            const { path, value } = settingChange(await readBody(req));
+            deps.config.setForProject(id, path, value);
+            return json(req, 200, { settings: deps.config.describe(id) });
+        }
+    }
     return json(req, 404, { error: "not_found" });
+}
+
+export const handle = async (req: Request, deps: EngineDeps): Promise<Response> => {
+    if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
+    const auth = req.headers.get("authorization") ?? "";
+    if (!constantTimeEqual(auth, `Bearer ${deps.token}`)) return json(req, 401, { error: "unauthorized" });
+    try {
+        return await route(req, deps);
+    } catch (e) {
+        if (e instanceof BadRequest) return json(req, 400, { error: e.message });
+        if (e instanceof SettingsError) return json(req, 400, { error: "setting_invalid", detail: e.message });
+        throw e;
+    }
 };

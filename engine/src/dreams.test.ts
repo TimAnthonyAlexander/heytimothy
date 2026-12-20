@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { dreamSettled } from "./dreams.ts";
 import { runRole, type Role } from "./roles/runner.ts";
 import { handle, type EngineDeps } from "./server.ts";
-import { DEFAULT_SETTINGS } from "./settings.ts";
 import { Store } from "./store.ts";
+import { testDeps } from "./testing/deps.ts";
 import { FakeDario, toolUse } from "./testing/fakeDario.ts";
 import { insideProject, projectReadTools, type ProjectScope } from "./tools/projectFiles.ts";
 
@@ -104,11 +104,29 @@ describe("projects and dreams over the API", () => {
     const create = async (body: unknown) => (await (await call("/projects", { method: "POST", body: JSON.stringify(body) })).json()) as { project: { id: number } };
 
     beforeAll(() => {
-        deps = {
-            settings: { ...DEFAULT_SETTINGS, dario: { baseUrl: dario.url }, models: { ...DEFAULT_SETTINGS.models, dreamer: { model: "claude-haiku-5-5", effort: "medium" } } },
-            store: new Store(":memory:"),
-            token: "t",
-        };
+        deps = testDeps({ dario: { baseUrl: dario.url }, models: { dreamer: { model: "claude-haiku-5-5", effort: "medium" } } });
+    });
+
+    test("edits a project: name, folders and people are replaced; delete removes it", async () => {
+        const root = makeProjectDir();
+        const { project } = await create({ name: "Old", codeFolders: [root], people: ["Moritz"] });
+        const res = await call(`/projects/${project.id}`, { method: "PATCH", body: JSON.stringify({ name: "New", people: ["Lena"] }) });
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as { project: unknown }).project).toMatchObject({ name: "New", codeFolders: [root], people: ["Lena"] });
+        expect((await call(`/projects/${project.id}`, { method: "PATCH", body: JSON.stringify({ codeFolders: ["/nope"] }) })).status).toBe(400);
+        expect((await call(`/projects/${project.id}`, { method: "DELETE" })).status).toBe(200);
+        expect((await call(`/projects/${project.id}`)).status).toBe(404);
+    });
+
+    test("a project's own settings over the API, and the dream uses them", async () => {
+        const { project } = await create({ name: "Tuned", codeFolders: [makeProjectDir()] });
+        const put = await call(`/projects/${project.id}/settings`, { method: "PUT", body: JSON.stringify({ path: "models.dreamer.effort", value: "low" }) });
+        expect(put.status).toBe(200);
+        expect((await call(`/projects/${project.id}/settings`, { method: "PUT", body: JSON.stringify({ path: "dario.baseUrl", value: "http://x" }) })).status).toBe(400);
+        dario.play([{ reply: [toolUse("a", "submit_proposals", { proposals: [{ title: "T", what: "W", why: "Y" }] })] }]);
+        await call(`/projects/${project.id}/dreams`, { method: "POST" });
+        await dreamSettled(project.id);
+        expect(dario.requests[0]).toMatchObject({ model: "claude-haiku-5-5", output_config: { effort: "low" } });
     });
 
     test("creates a project; a friend in two projects is one person", async () => {

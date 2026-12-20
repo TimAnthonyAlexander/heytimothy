@@ -1,34 +1,64 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handle, type EngineDeps } from "./server.ts";
-import { DEFAULT_SETTINGS, loadSettings, SettingsError } from "./settings.ts";
+import { SettingsError, SettingsService } from "./settings.ts";
 import { Store } from "./store.ts";
+import { testDeps } from "./testing/deps.ts";
 import { FakeDario } from "./testing/fakeDario.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "heytimothy-"));
 
 describe("settings", () => {
     test("no file means the defaults: Opus 5.5 at high effort", () => {
-        const s = loadSettings(join(tmp(), "settings.json"));
-        expect(s).toEqual(DEFAULT_SETTINGS);
+        const s = new SettingsService(join(tmp(), "settings.json"), new Store(":memory:")).effective();
         expect(s.models.dreamer).toEqual({ model: "claude-opus-5-5", effort: "high" });
+        expect(s.models.talk).toEqual({ model: "claude-opus-5-5", effort: "high" });
+        expect(s.dario.baseUrl).toBe("http://localhost:3456");
     });
 
-    test("a file overrides only what it sets, and only with valid values", () => {
-        const file = join(tmp(), "settings.json");
-        writeFileSync(file, JSON.stringify({ models: { dreamer: { model: "claude-haiku-5-5", effort: "ludicrous" }, extra: 1 }, dario: { baseUrl: 42 }, unknown: true }));
-        expect(loadSettings(file)).toEqual({
-            dario: { baseUrl: "http://localhost:3456" },
-            models: { talk: DEFAULT_SETTINGS.models.talk, dreamer: { model: "claude-haiku-5-5", effort: "high" } },
-        });
+    test("the file sets central values; unknown keys and invalid values are ignored", () => {
+        const { config } = testDeps({ models: { dreamer: { model: "claude-haiku-5-5", effort: "ludicrous" }, extra: 1 }, dario: { baseUrl: 42 }, unknown: true });
+        expect(config.effective().models.dreamer).toEqual({ model: "claude-haiku-5-5", effort: "high" });
+        expect(config.effective().dario.baseUrl).toBe("http://localhost:3456");
+        expect(config.describe().find((s) => s.path === "models.dreamer.model")).toMatchObject({ value: "claude-haiku-5-5", origin: "central" });
+        expect(config.describe().find((s) => s.path === "models.dreamer.effort")).toMatchObject({ value: "high", origin: "default" });
     });
 
     test("broken JSON is an error naming the file", () => {
         const file = join(tmp(), "settings.json");
         writeFileSync(file, "{ nope");
-        expect(() => loadSettings(file)).toThrow(SettingsError);
+        expect(() => new SettingsService(file, new Store(":memory:"))).toThrow(SettingsError);
+    });
+
+    test("a central change is written to the file, only what differs from the default", () => {
+        const { config, settingsFile } = testDeps();
+        config.setCentral("models.dreamer.effort", "max");
+        config.setCentral("models.talk.model", "claude-opus-5-5");
+        expect(JSON.parse(readFileSync(settingsFile, "utf8"))).toEqual({ models: { dreamer: { effort: "max" } } });
+        config.setCentral("models.dreamer.effort", null);
+        expect(JSON.parse(readFileSync(settingsFile, "utf8"))).toEqual({});
+        expect(() => config.setCentral("models.dreamer.effort", "ludicrous")).toThrow("must be one of");
+        expect(() => config.setCentral("no.such", 1)).toThrow(SettingsError);
+    });
+
+    test("a project's own value wins over the central one, and can be taken back", () => {
+        const { config, store } = testDeps({ models: { dreamer: { model: "claude-sonnet-5-5" } } });
+        const p = store.createProject({ name: "P", codeFolders: [], docFolders: [], people: [] });
+        config.setForProject(p.id, "models.dreamer.model", "claude-haiku-5-5");
+        expect(config.effective(p.id).models.dreamer.model).toBe("claude-haiku-5-5");
+        expect(config.effective().models.dreamer.model).toBe("claude-sonnet-5-5");
+        expect(config.describe(p.id).find((s) => s.path === "models.dreamer.model")).toMatchObject({ origin: "project", inherited: "claude-sonnet-5-5" });
+        config.setForProject(p.id, "models.dreamer.model", null);
+        expect(config.effective(p.id).models.dreamer.model).toBe("claude-sonnet-5-5");
+    });
+
+    test("only per-project settings can be set per project", () => {
+        const { config, store } = testDeps();
+        const p = store.createProject({ name: "P", codeFolders: [], docFolders: [], people: [] });
+        expect(() => config.setForProject(p.id, "dario.baseUrl", "http://x")).toThrow("per project");
+        expect(config.describe(p.id).every((s) => s.perProject)).toBe(true);
     });
 });
 
@@ -57,7 +87,7 @@ describe("server", () => {
     let deps: EngineDeps;
 
     beforeAll(() => {
-        deps = { settings: { ...DEFAULT_SETTINGS, dario: { baseUrl: dario.url } }, store: new Store(":memory:"), token: "secret" };
+        deps = testDeps({ dario: { baseUrl: dario.url } }, "secret");
     });
     afterAll(() => dario.stop());
 
@@ -100,6 +130,16 @@ describe("server", () => {
     test("talk without a message is a 400", async () => {
         expect((await call("/talk", { method: "POST", body: JSON.stringify({ message: "   " }) })).status).toBe(400);
         expect((await call("/talk", { method: "POST", body: "not json" })).status).toBe(400);
+    });
+
+    test("settings over the API: read, change, refuse bad values", async () => {
+        type Listed = { settings: { path: string; value: unknown; origin: string }[] };
+        const effort = (body: Listed) => body.settings.find((s) => s.path === "models.talk.effort");
+        expect(effort((await (await call("/settings")).json()) as Listed)).toMatchObject({ value: "high", origin: "default" });
+        const changed = await call("/settings", { method: "PUT", body: JSON.stringify({ path: "models.talk.effort", value: "medium" }) });
+        expect(effort((await changed.json()) as Listed)).toMatchObject({ value: "medium", origin: "central" });
+        expect((await call("/settings", { method: "PUT", body: JSON.stringify({ path: "models.talk.effort", value: 3 }) })).status).toBe(400);
+        await call("/settings", { method: "PUT", body: JSON.stringify({ path: "models.talk.effort", value: null }) });
     });
 
     test("dario refusing is a 502 and still recorded", async () => {

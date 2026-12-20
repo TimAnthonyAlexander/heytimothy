@@ -1,16 +1,16 @@
 import { randomBytes } from "node:crypto";
 import { databaseFile, homeDir, settingsFile } from "./paths.ts";
 import { handle } from "./server.ts";
-import { loadSettings } from "./settings.ts";
+import { SettingsService } from "./settings.ts";
 import { Store } from "./store.ts";
 
 // The Tauri app reads this line from stdout to learn where to reach the engine.
 export const READY_PREFIX = "HEYTIMOTHY_ENGINE_READY ";
 
 const home = homeDir();
-const settings = loadSettings(settingsFile(home));
 const store = new Store(databaseFile(home));
 store.failInterruptedRuns();
+const config = new SettingsService(settingsFile(home), store);
 // The app passes its own token in; one made here is printed once, for running by hand.
 const givenToken = process.env.HEYTIMOTHY_TOKEN;
 const token = givenToken ?? randomBytes(32).toString("hex");
@@ -18,9 +18,9 @@ const token = givenToken ?? randomBytes(32).toString("hex");
 const server = Bun.serve({
     hostname: "127.0.0.1",
     port: Number(process.env.HEYTIMOTHY_PORT ?? 0),
-    // A thin call through dario can take a while; Bun's default would cut it at 10s.
-    idleTimeout: 120,
-    fetch: (req) => handle(req, { settings, store, token }),
+    // Talk waits for a thinking model; Bun's default would cut it at 10 s (255 is its maximum).
+    idleTimeout: 255,
+    fetch: (req) => handle(req, { config, store, token }),
 });
 
 const shutdown = (): void => {

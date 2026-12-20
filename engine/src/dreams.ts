@@ -1,6 +1,6 @@
 import { dreamerPrompt, dreamerRole } from "./roles/dreamer.ts";
 import { runRole } from "./roles/runner.ts";
-import type { Settings } from "./settings.ts";
+import type { SettingsService } from "./settings.ts";
 import type { DreamRun, Store } from "./store.ts";
 
 export class DreamError extends Error {
@@ -15,7 +15,7 @@ export class DreamError extends Error {
 const running = new Map<number, Promise<void>>();
 
 /** Starts a dream for one project and returns at once; the run finishes in the background */
-export function startDream(projectId: number, deps: { readonly store: Store; readonly settings: Settings }): DreamRun {
+export function startDream(projectId: number, deps: { readonly store: Store; readonly config: SettingsService }): DreamRun {
     const project = deps.store.getProject(projectId);
     if (!project) throw new DreamError("No such project.", "not_found");
     if (project.codeFolders.length + project.docFolders.length === 0) throw new DreamError("Add a code or document folder first.", "no_folders");
@@ -23,8 +23,10 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
 
     const run = deps.store.startDreamRun(projectId);
     const earlierTitles = deps.store.proposals(projectId).map((p) => p.title);
-    const work = runRole(dreamerRole(deps.settings.models.dreamer), dreamerPrompt({ project, earlierTitles }), project, {
-        baseUrl: deps.settings.dario.baseUrl,
+    // The project's own settings win over the central ones
+    const settings = deps.config.effective(projectId);
+    const work = runRole(dreamerRole(settings.models.dreamer), dreamerPrompt({ project, earlierTitles }), project, {
+        baseUrl: settings.dario.baseUrl,
         store: deps.store,
     })
         .then((out) =>
