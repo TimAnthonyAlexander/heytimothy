@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { Box, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
-import { engine, type Decision, type Proposal } from './engine'
+import { Box, Button, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
+import { engine, type Build, type Decision, type Proposal } from './engine'
 import { segments } from './ui/segments'
 
 const KIND: Record<Proposal['kind'], string> = { fix: 'Fix', feature: 'Feature', business: 'Business' }
@@ -9,10 +9,46 @@ const chip = { display: 'inline-flex', alignItems: 'center', height: 20, px: 0.7
 
 const choiceOf = (p: Proposal): Decision | null => (p.status === 'go' ? 'go' : p.status === 'deferred' ? 'defer' : p.status === 'vetoed' ? 'veto' : null)
 
+function BuildStatus({ build }: { build: Build }) {
+  const line =
+    build.status === 'running'
+      ? `Building on ${build.branch}…`
+      : build.status === 'done'
+        ? `Built on ${build.branch} · ${build.commits} ${build.commits === 1 ? 'commit' : 'commits'}`
+        : `The build failed: ${build.error ?? 'no reason given'}${build.commits > 0 ? ` (${build.commits} commits on ${build.branch})` : ''}`
+  return (
+    <Box sx={{ mt: 1 }}>
+      <Typography variant="body2" color={build.status === 'failed' ? 'primary' : 'textSecondary'}>
+        {line}
+      </Typography>
+      {build.summary && <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: 'pre-wrap' }}>{build.summary}</Typography>}
+      {build.problems.map((p) => (
+        <Typography key={p} variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
+          {p}
+        </Typography>
+      ))}
+    </Box>
+  )
+}
+
 /** One proposal with Go / Defer / Veto; picking the chosen one again takes the decision back */
-export function ProposalRow({ proposal, onChange }: { proposal: Proposal; onChange: (p: Proposal) => void }) {
+export function ProposalRow({ proposal, build, onChange }: { proposal: Proposal; build?: Build; onChange: (p: Proposal) => void }) {
   const [error, setError] = useState<string>()
+  const [starting, setStarting] = useState(false)
   const choice = choiceOf(proposal)
+
+  const startBuild = async () => {
+    setError(undefined)
+    setStarting(true)
+    try {
+      await engine.build(proposal.id)
+      onChange(proposal)
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setStarting(false)
+    }
+  }
 
   const decide = async (decision: Decision | null) => {
     setError(undefined)
@@ -50,13 +86,19 @@ export function ProposalRow({ proposal, onChange }: { proposal: Proposal; onChan
         <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>
           {proposal.why}
         </Typography>
+        {build && <BuildStatus build={build} />}
         {error && (
           <Typography variant="body2" color="primary" role="alert" sx={{ mt: 0.5 }}>
             {error}
           </Typography>
         )}
       </Box>
-      <Box sx={{ flexShrink: 0, pt: 0.25 }}>
+      <Box sx={{ flexShrink: 0, pt: 0.25, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
+        {proposal.status === 'go' && build?.status !== 'running' && (
+          <Button size="small" disabled={starting} onClick={() => void startBuild()}>
+            {build ? 'Build again' : 'Build now'}
+          </Button>
+        )}
         <ToggleButtonGroup exclusive size="small" value={choice} onChange={(_, v: Decision | null) => void decide(v)} sx={segments} aria-label={`Decide on ${proposal.title}`}>
           <ToggleButton value="go">Go</ToggleButton>
           <ToggleButton value="defer">Defer</ToggleButton>

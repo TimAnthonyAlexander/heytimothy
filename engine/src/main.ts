@@ -1,5 +1,7 @@
 import { randomBytes } from "node:crypto";
+import { BuildService } from "./builds.ts";
 import { databaseFile, homeDir, settingsFile } from "./paths.ts";
+import { yeRunner } from "./ye.ts";
 import { FreezeService } from "./freeze.ts";
 import { handle } from "./server.ts";
 import { SettingsService } from "./settings.ts";
@@ -13,6 +15,8 @@ const store = new Store(databaseFile(home));
 store.failInterruptedRuns();
 const config = new SettingsService(settingsFile(home), store);
 const freeze = new FreezeService(store, config);
+const builds = new BuildService(store, config, yeRunner(home));
+await builds.recoverInterrupted();
 // Opens the freeze when it's due and closes one whose time ran out
 freeze.tick();
 const ticker = setInterval(() => freeze.tick(), 60_000);
@@ -25,7 +29,7 @@ const server = Bun.serve({
     port: Number(process.env.HEYTIMOTHY_PORT ?? 0),
     // Talk waits for a thinking model; Bun's default would cut it at 10 s (255 is its maximum).
     idleTimeout: 255,
-    fetch: (req) => handle(req, { config, store, freeze, token }),
+    fetch: (req) => handle(req, { config, store, freeze, builds, token }),
 });
 
 const shutdown = (): void => {

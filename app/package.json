@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "tauri": "tauri",
     "engine:build": "cd ../engine && bun run build",
+    "ye:build": "cd ../engine && bun run build:ye",
     "engine:dev": "cd ../engine && bun run dev"
   },
   "dependencies": {

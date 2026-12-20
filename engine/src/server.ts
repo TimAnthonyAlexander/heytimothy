@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute, normalize } from "node:path";
 import { callClaude, darioHealth, DarioError, textOf } from "./dario.ts";
+import { BuildError, type BuildService } from "./builds.ts";
 import { DreamError, startDream } from "./dreams.ts";
 import { FreezeError, type Decision, type FreezeService } from "./freeze.ts";
 import { SettingsError, type SettingsService } from "./settings.ts";
@@ -18,6 +19,7 @@ export interface EngineDeps {
     readonly config: SettingsService;
     readonly store: Store;
     readonly freeze: FreezeService;
+    readonly builds: BuildService;
     readonly token: string;
 }
 
@@ -143,6 +145,8 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
         const body = await readBody(req);
         return json(req, 200, { proposal: deps.freeze.decide(Number(proposal[1]), body.decision as Decision) });
     }
+    const toBuild = pathname.match(/^\/proposals\/(\d+)\/build$/);
+    if (m === "POST" && toBuild) return json(req, 202, { build: await deps.builds.start(Number(toBuild[1]), { manual: true }) });
 
     if (pathname === "/projects") {
         if (m === "GET") return json(req, 200, { projects: deps.store.listProjects() });
@@ -157,7 +161,7 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
 
     switch (`${m} ${pm[2] ?? ""}`) {
         case "GET ":
-            return json(req, 200, { project, proposals: deps.store.proposals(id), dreams: deps.store.dreamRuns(id) });
+            return json(req, 200, { project, proposals: deps.store.proposals(id), dreams: deps.store.dreamRuns(id), builds: deps.store.builds(id) });
         case "PATCH ":
             return json(req, 200, { project: deps.store.updateProject(id, await parseProject({ ...project, ...(await readBody(req)) })) });
         case "DELETE ":
@@ -191,6 +195,7 @@ export const handle = async (req: Request, deps: EngineDeps): Promise<Response> 
         if (e instanceof BadRequest) return json(req, 400, { error: e.message });
         if (e instanceof SettingsError) return json(req, 400, { error: "setting_invalid", detail: e.message });
         if (e instanceof FreezeError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
+        if (e instanceof BuildError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         throw e;
     }
 };

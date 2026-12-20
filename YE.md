@@ -109,6 +109,7 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - Don't open the Tauri window while working (it jumps in front of Tim). Test in a browser (Vite + `engine:dev`) instead, unless the window itself is what needs checking.
 - All testing that makes real model calls uses cheap Haiku models, to keep token use low.
 - Real users will run Sonnet and Opus models, so expect much better output there than in Haiku tests.
+- More building, less labor in trying things out in the browser or in Ye. Rely on unit tests and typecheck; keep manual browser and live-Ye runs rare.
 
 ### MCP
 - Hey Timothy and Ye are two different projects. For LLM plumbing (MCP client, providers, etc.) we copy from Ye freely; that's fine. The coding work itself still runs in Ye.
@@ -144,6 +145,7 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 
 - `engine/`: the harness, TypeScript on Bun. A localhost HTTP server (random port, bearer token) with settings (`~/.heytimothy/settings.json`, only what differs from the defaults), a SQLite store (`~/.heytimothy/heytimothy.db`, numbered migrations in `src/store.ts`) and a dario client (`src/dario.ts`, shaped like Ye's so dario passes requests through). `bun test`, `bun run typecheck`.
 - `app/`: Tauri v2 + React + MUI (cleanism theme, accent `#b8481a`). Rust (`src-tauri/src/lib.rs`) starts the compiled engine as a sidecar, hands the UI its address and token (`engine_info`), and kills it on exit; the engine also exits when its stdin closes, so it never outlives the app.
+- Builds (`engine/src/builds.ts`): a Go'd proposal is built by the bundled Ye (`src/ye.ts`, headless, `YE_HOME=~/.heytimothy/ye`) on `timothy/<id>-<title>` in the project's first code folder. Afterwards the harness commits leftovers on the branch, puts back a base branch Ye committed to, switches the user back, reports pushes, and removes an empty branch. `bun run ye:build` in `app/` bundles Ye from `~/ye`.
 - Run the app: `cd app && bun run tauri dev` (builds the engine binary first). UI in a plain browser: `bun run engine:dev` and `bun run dev` in `app/`, then http://localhost:1420.
 
 ## Part 2: Inferred, not agreed (not rules)

@@ -104,7 +104,22 @@ export type FreezeOverview = {
 
 export type Decision = 'go' | 'defer' | 'veto' | 'undo' | 'not_now'
 
-export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: DreamRun[] }
+export type Build = {
+  id: number
+  proposalId: number
+  branch: string
+  baseBranch: string
+  status: 'running' | 'done' | 'failed'
+  startedAt: string
+  finishedAt: string | null
+  error: string | null
+  summary: string | null
+  commits: number
+  problems: string[]
+  model: string
+}
+
+export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: DreamRun[]; builds: Build[] }
 
 export type SettingValue = string | number | boolean
 
@@ -147,6 +162,7 @@ export const engine = {
   createProject: (input: NewProject) => request<{ project: Project }>('/projects', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.project),
   project: (id: number) => request<ProjectPage>(`/projects/${id}`),
   dream: (id: number) => request<{ dream: DreamRun }>(`/projects/${id}/dreams`, { method: 'POST' }).then((r) => r.dream),
+  build: (proposalId: number) => request<{ build: Build }>(`/proposals/${proposalId}/build`, post).then((r) => r.build),
 }
 
 /** The engine's health, asked at mount and every 30 s */

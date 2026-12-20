@@ -15,7 +15,8 @@ export interface ModelChoice {
 
 export interface Settings {
     readonly dario: { readonly baseUrl: string };
-    readonly models: { readonly talk: ModelChoice; readonly dreamer: ModelChoice };
+    readonly models: { readonly talk: ModelChoice; readonly dreamer: ModelChoice; readonly implementor: ModelChoice };
+    readonly build: { readonly quietMinutes: number; readonly maxMinutes: number };
     readonly freeze: {
         readonly weekday: string;
         readonly hour: number;

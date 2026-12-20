@@ -72,12 +72,13 @@ export function ProjectPage() {
   }, [load])
 
   const dreaming = page?.dreams[0]?.status === 'running'
-  // While a dream runs, ask again every 2 s until it's done
+  const building = page?.builds.some((b) => b.status === 'running') ?? false
+  // While a dream or build runs, ask again every few seconds until it's done
   useEffect(() => {
-    if (!dreaming) return
-    const timer = window.setInterval(load, 2000)
+    if (!dreaming && !building) return
+    const timer = window.setInterval(load, dreaming ? 2000 : 5000)
     return () => window.clearInterval(timer)
-  }, [dreaming, load])
+  }, [dreaming, building, load])
 
   const dream = async () => {
     setStarting(true)
@@ -124,7 +125,7 @@ export function ProjectPage() {
 
         <Box sx={{ mt: 2 }}>
           {page.proposals.map((p) => (
-            <ProposalRow key={p.id} proposal={p} onChange={() => void load()} />
+            <ProposalRow key={p.id} proposal={p} build={page.builds.find((b) => b.proposalId === p.id)} onChange={() => void load()} />
           ))}
         </Box>
       </Box>

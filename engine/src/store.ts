@@ -86,6 +86,28 @@ const MIGRATIONS: readonly string[] = [
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
     );`,
+    // A build: Ye working on one Go'd proposal, on its own branch in the project's repo
+    `CREATE TABLE build (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        proposal_id INTEGER NOT NULL REFERENCES proposal(id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+        repo TEXT NOT NULL,
+        base_branch TEXT NOT NULL,
+        base_sha TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed')),
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        error TEXT,
+        summary TEXT,
+        commits INTEGER NOT NULL DEFAULT 0,
+        problems TEXT NOT NULL DEFAULT '[]',
+        model TEXT NOT NULL,
+        ye_session TEXT,
+        turns INTEGER NOT NULL DEFAULT 0,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0
+    )`,
 ];
 
 export type ProposalKind = "fix" | "feature" | "business";
@@ -146,6 +168,68 @@ export interface Proposal extends NewProposal {
     // "you", or "bar" when the project's bar let it through at a freeze's close
     readonly decidedBy: "you" | "bar" | null;
 }
+
+export interface NewBuild {
+    readonly proposalId: number;
+    readonly projectId: number;
+    readonly repo: string;
+    readonly baseBranch: string;
+    readonly baseSha: string;
+    readonly branch: string;
+    readonly model: string;
+}
+
+export interface Build extends NewBuild {
+    readonly id: number;
+    readonly status: "running" | "done" | "failed";
+    readonly startedAt: string;
+    readonly finishedAt: string | null;
+    readonly error: string | null;
+    // Ye's own account of what it built and how to try it
+    readonly summary: string | null;
+    // Commits on the branch; 0 means the branch was removed again
+    readonly commits: number;
+    // What the harness found and put right afterwards, in plain words
+    readonly problems: readonly string[];
+    readonly yeSession: string | null;
+    readonly turns: number;
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+}
+
+export interface BuildResult {
+    readonly ok: boolean;
+    readonly error?: string;
+    readonly summary?: string;
+    readonly commits: number;
+    readonly problems: readonly string[];
+    readonly yeSession?: string;
+    readonly turns: number;
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+}
+
+const toBuild = (r: Record<string, unknown>): Build => ({
+    id: r.id as number,
+    proposalId: r.proposal_id as number,
+    projectId: r.project_id as number,
+    repo: r.repo as string,
+    baseBranch: r.base_branch as string,
+    baseSha: r.base_sha as string,
+    branch: r.branch as string,
+    model: r.model as string,
+    status: r.status as Build["status"],
+    startedAt: r.started_at as string,
+    finishedAt: (r.finished_at as string | null) ?? null,
+    error: (r.error as string | null) ?? null,
+    summary: (r.summary as string | null) ?? null,
+    commits: r.commits as number,
+    problems: JSON.parse(r.problems as string) as string[],
+    yeSession: (r.ye_session as string | null) ?? null,
+    turns: r.turns as number,
+    inputTokens: r.input_tokens as number,
+    outputTokens: r.output_tokens as number,
+});
 
 const now = (): string => new Date().toISOString();
 
@@ -454,6 +538,51 @@ export class Store {
         this.db
             .query("INSERT INTO project_setting (project_id, path, value) VALUES ($projectId, $path, $value) ON CONFLICT (project_id, path) DO UPDATE SET value = excluded.value")
             .run({ projectId, path, value: JSON.stringify(value) });
+    }
+
+    startBuild(b: NewBuild): Build {
+        const { id } = this.db
+            .query(
+                `INSERT INTO build (proposal_id, project_id, repo, base_branch, base_sha, branch, model, status, started_at)
+                 VALUES ($proposalId, $projectId, $repo, $baseBranch, $baseSha, $branch, $model, 'running', $at) RETURNING id`,
+            )
+            .get({ ...b, at: now() }) as { id: number };
+        return this.getBuild(id)!;
+    }
+
+    finishBuild(id: number, r: BuildResult): Build {
+        this.db
+            .query(
+                `UPDATE build SET status = $status, finished_at = $at, error = $error, summary = $summary, commits = $commits,
+                 problems = $problems, ye_session = $session, turns = $turns, input_tokens = $input, output_tokens = $output WHERE id = $id`,
+            )
+            .run({
+                id,
+                status: r.ok ? "done" : "failed",
+                at: now(),
+                error: r.error ?? null,
+                summary: r.summary ?? null,
+                commits: r.commits,
+                problems: JSON.stringify(r.problems),
+                session: r.yeSession ?? null,
+                turns: r.turns,
+                input: r.inputTokens,
+                output: r.outputTokens,
+            });
+        return this.getBuild(id)!;
+    }
+
+    getBuild(id: number): Build | null {
+        const row = this.db.query("SELECT * FROM build WHERE id = $id").get({ id }) as Record<string, unknown> | null;
+        return row ? toBuild(row) : null;
+    }
+
+    builds(projectId: number, limit = 20): Build[] {
+        return (this.db.query("SELECT * FROM build WHERE project_id = $projectId ORDER BY id DESC LIMIT $limit").all({ projectId, limit }) as Record<string, unknown>[]).map(toBuild);
+    }
+
+    runningBuilds(): Build[] {
+        return (this.db.query("SELECT * FROM build WHERE status = 'running' ORDER BY id").all() as Record<string, unknown>[]).map(toBuild);
     }
 
     llmCallCount(): number {
