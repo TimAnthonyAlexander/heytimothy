@@ -1,0 +1,156 @@
+# Hey Timothy
+
+Domain: heytimothy.app (bought 2026-12-20).
+
+Status: idea phase. No codebase, no stack, no architecture decided. Everything below is direction, not specification.
+
+## How to read this file
+
+This file keeps Tim's words apart from things an AI assistant inferred.
+
+- **Part 1, "What Tim said"**: Tim's own statements, paraphrased closely. These carry his authority.
+  - Items marked **(?)** are things Tim said tentatively ("by feel", "maybe", "not sure"). They point a direction but are not decided.
+- **Part 2, "Inferred, not agreed"**: suggestions, conclusions and code observations by the assistant. Tim did not confirm these. They are **not rules**. Never treat them as Tim's decisions.
+
+When you add to this file, keep the split. Never move something from Part 2 to Part 1 unless Tim explicitly agrees to it. Stay abstract: do not write down specifics Tim hasn't agreed to.
+
+---
+
+## Part 1: What Tim said
+
+### The problem
+- Tim falls in love with every project while it's new. After a few weeks of use he gets bored unless he adds features or rethinks things.
+- Once a project works, has users and makes money, nothing creates a motivational spike anymore. More ad spend is the brute-force option, and it's no fun. Tim wants the best product, one he uses daily and loves.
+- User requests and bug reports do give him the spike: someone external expects something. But users only report bugs that break their use. They don't invent or bring ideas. So his time on existing projects goes into bug fixing, not building.
+- Thinking of ideas also takes motivation and discipline. Without that, only random shower thoughts help.
+- A friend of Tim's starts projects and abandons them as soon as his motivation leaves. Many people have this problem, not only Tim.
+
+### What it is
+- A virtual **stakeholder** in your projects. It is **not a co-founder**: it makes no decisions. It sits below or apart from any founding role. Tim decides; he holds the final **veto** on anything open.
+- It keeps you on your toes across all projects. It uses your apps and websites regularly from different perspectives, in a safe local environment (nothing like real emails gets sent). It reports problems, asks about progress, notices when nothing has happened, and researches ideas. It's an all-rounder.
+- Original feeling: a digital being that, if nothing happens, causes "bad hormones", and when there's good news, causes "good hormones". The human should feel it's important to keep it updated.
+- It gives honest feedback, including on the business side ("this wouldn't sell", "why a subscription for an app this simple?"). It shouldn't crush people, because most people are more sensitive than Tim.
+- Tim builds it for himself first, like Ye and Tola. Done well, it should then wow others and work for anyone. It should be as dynamic as possible.
+- It should be something you can talk to by voice, with transcription, like Tim talks to Ye.
+- It's its own product. Tim hesitates to put it into Tola, and it should not become another coding agent.
+
+### LLMs and the harness
+- Not every LLM call is a full Ye. Too many tools, too much access, too many permissions, tokens and prompt. Deciders, boards, evaluators and dreamers are not full Ye's.
+- **Only the real implementor of features hooks into Ye.**
+- An LLM with one clear focus will most likely succeed. An LLM that has to do everything sucks at everything.
+- **No long-lived LLMs.** Anything long-lived is the harness. LLMs use what the harness offers: memory tools that earlier LLMs were allowed to write to, report tools, the code advisor, and so on. Prompt caches expire after an hour, so feeding a long-lived LLM is too expensive.
+- LLM instances form a network or tree of subagents and controlled workflows, with no fixed limit on what spawns what. It's not one LLM per project and not one chat per project. The shape is open: experiment with fewer and more layers.
+- An implementor doesn't need to be the instance that had the idea. It sees the project plus the PM-like feature requirements, fetches what it needs (tasks, memories) through harness tools, builds, and is done.
+- "Remembers everything" is too much and hurts LLM performance.
+- (?) A code advisor that harness LLMs can ask code questions, since some roles benefit from code knowledge without being a full Ye.
+- Roles or role members can have some persistence, e.g. board members with their own PERSONALITY.md where they track dated opinions and update them. There must also be ground truth, or they stray. (?) Abstract, no hard rule yet.
+
+### Dreaming
+- "Dreaming" is the name for brainstorming, researching and small (XS–S) experiments.
+- It keeps what seems most useful. Then someone decides what is worth doing now, later, or not at all. It's a dynamic flow.
+
+### Rhythm and tokens
+- The user is asked when the laptop can be left open and when it may work on projects: nights, background, or both. (?)
+- The AI runs through **dario**, on the user's subscription.
+- Tokens shouldn't be wasted, but neither should Tim's time spent telling the LLM what to do.
+- Work with the weekly and 5-hour usage windows. Analyse and understand when the user uses less of their windows.
+- (?) How much it roams is open: brainstorm with Tim weekly, take direct assignments (Tola's agent already does this), or just do things and show them.
+
+### Building
+- It builds **locally, in its own branch**, in the background, while Tim works on other projects. Tim decides whether the branch gets merged.
+- **No worktrees and no second copies of a project.** .envs, local DBs, ports, Docker containers and paths make that far more effort than a branch in the one running setup.
+- Uncommitted work in a project means that project gets no work, or the user is asked to clear it.
+- Problems like DB changes on a branch can be handled by the agent itself, e.g. back up the local DB, allow only easily reversible additions, or write a script that reverses its migrations. The balance between what the harness does and what is given to the LLM as requirements is a decision still to make.
+- Human and machine work in symbiosis: both share the project's goals and both can do a little for it.
+- Approvals: Tim doesn't like them. Only big decisions are asked about; some business decisions may be. (?)
+
+### Decisions, boards, advisors
+- The harness can consult advisors whenever a decision isn't clear, including how important a possibly needed business change feels.
+- The more important an issue is judged to be, the more it moves from a single advisor to a board of different models that vote.
+- Board members first research online, each from a slightly shifted angle, then evaluate together. Several instances of the same model are slight variations, not one opinion.
+
+### Weekly freeze
+- A feature/decision freeze runs in a loop (?) (24h or 7 days). During the freeze nothing happens, and the human can veto, reverse or edit anything planned for the next week.
+- The human can postpone the freeze ("let's do this tomorrow"). The human can also set a bar for what may happen, e.g. "only minor bug fixes" or "anything's welcome as long as you don't break shit".
+- After the freeze, almost everything new (~98%: dreamt ideas, fixes, decisions) waits for the next freeze. Only very urgent things (~2%: bugs, money) get raised mid-week ("this is this-week urgent, not next-week urgent"), with human approval.
+- The "queue" is flushed every run, except what the user denies or defers. Not wanting to check something this week counts as deferring it.
+
+### Presentations
+- Per project per week, it may build a feature and show it: on staging, as a test, a short video (Tim Studio, a local playbook of scripts for making videos with an agent), PPTX, screenshots, "test this", or a mix.
+- Tim gets one presentation across all his projects: what it suggested, what he approved, and so on.
+- Projects have different people (Tim's projects involve different groups of friends, some overlapping). There needs to be an easy way to show each group its part. Details later.
+
+### Money
+- (?) Each project gets a monthly allowance (e.g. 20€). The harness may use part of it (e.g. 50%) autonomously for business decisions, maybe still with Tim's approval.
+- The money sits in a bank subaccount (Tim uses bunq). The harness's tool code uses only that one account. **The LLM never calls any API itself.**
+- Money decisions can go through a small board.
+
+### Measuring outcomes
+- (?) Feedback or A/B tooling to see how features turn out.
+- (?) Connecting Stripe or RevenueCat, or the agent first builds a **reports endpoint** into the software that only the harness calls (user numbers, premiums, views and so on), so the LLM never needs SSH.
+- The app has a page comparing reports data over time.
+- Statistical significance must be decided. With few users, nothing can be concluded unless it's something specific (e.g. views tripled because ad spend went up and conversion grew too). Plain improvements (a bug is gone) need no report.
+- When things don't improve, AI decides whether it's the wrong direction, a small bug, or something else. LLMs shouldn't carry all the weight; it needs a healthy balance.
+- The detailed data is mostly for the human. LLMs get it roughly ("same users as last month", "double users since last week", "fewer complaints").
+
+### Shape of the software (all tentative)
+- Anything that is a personal-preference question (budget, rhythm, etc.) is configurable, with sane defaults.
+- **The core application starts with no server at all.** The harness makes LLM calls itself and triggers Ye's new mode (still to be built). Ye does the Ye work.
+- **The engine (harness) is TypeScript on Bun.**
+- **The desktop client is Tauri** (with React), and it drives Ye through some hook into Ye.
+- Platforms: macOS first; macOS only is acceptable, Windows would be nice but Tim doesn't care much.
+- Tim has an Apple Developer ID (Tim Anthony Alexander / timanthonyalexander) for signing and notarizing the macOS app. Bundle identifier: `app.heytimothy`.
+- Tola board: https://tola.team/projects/HEY
+- First build step (agreed): a thin end-to-end slice. Tauri window with the React frame, empty navigation, content pane and Talk slot; the Bun engine as a sidecar; its SQLite store and settings with defaults; one real LLM call through dario shown in the app.
+- (?) A website plus backend for syncing, presentations, and giving it tasks remotely, which the desktop client then handles. If the local agent is online, the web frontend can do everything by handing work to it.
+- Tim doesn't want to build two frontends.
+- **Navigation: the project-centric mock** (`mocks/nav-project-centric.html`), plus:
+  - **Talk to Timothy** stays. It is an all-mighty natural-speech interface to the app: tell it your weekly-freeze decisions and it applies them; tell it "try more subscription stuff" and it sets that direction. It acts on the app for you. It is **not** one agent that does the coding, boards, decisions etc. itself. (?) Exactly what it can do is still open.
+  - Talk is a **side chat like Tola's** (`~/tola/web/src/agent/AgentPanel.tsx`).
+  - **Frame like Tola's (100% decided):** the left sidebar "owns" the content by wrapping slimly around it on the other three edges (top, right, bottom), so the content sits as a panel inside the sidebar's frame (`~/tola/web/src/AppLayout.tsx`).
+  - A **Past weeks** section at the **bottom** of the nav, slightly gray, showing about the 3 last weeks' presentations/summaries. It is separate from Presentation, not merged with it.
+- The program ships the newest Ye with it, so the user doesn't install two things. (?) Ye could accept a working-dir/home folder for this. Not a big problem.
+- Tim worries that hooking deeply into Ye could make its code messy and cause subtle bugs in the TUI (or the other way round).
+- The Tola daemon is capable but less sophisticated than Ye: no computer use, no browser use. The server-side Tola agent can't run simulators, can't use a subscription, and running on a server is risky.
+
+### Next steps Tim mentioned
+- Simulate the flow in a chat to see where it's rough: the assistant plays the harness, and subagents (cheap models like Haiku) play the LLM roles.
+
+---
+
+## The code (facts, not decisions)
+
+- `engine/`: the harness, TypeScript on Bun. A localhost HTTP server (random port, bearer token) with settings (`~/.heytimothy/settings.json`, only what differs from the defaults), a SQLite store (`~/.heytimothy/heytimothy.db`, numbered migrations in `src/store.ts`) and a dario client (`src/dario.ts`, shaped like Ye's so dario passes requests through). `bun test`, `bun run typecheck`.
+- `app/`: Tauri v2 + React + MUI (cleanism theme, accent `#b8481a`). Rust (`src-tauri/src/lib.rs`) starts the compiled engine as a sidecar, hands the UI its address and token (`engine_info`), and kills it on exit; the engine also exits when its stdin closes, so it never outlives the app.
+- Run the app: `cd app && bun run tauri dev` (builds the engine binary first). UI in a plain browser: `bun run engine:dev` and `bun run dev` in `app/`, then http://localhost:1420.
+
+## Part 2: Inferred, not agreed (not rules)
+
+Suggestions and observations from the assistant during the first brainstorm (2026-12-20). Tim did not confirm them.
+
+- Framing: the stakeholder **is** the harness; LLM instances are its short-lived "thoughts".
+- Framing: real users report pain, nobody reports desire. The missing piece is a user who keeps wanting more.
+- Building happens only in projects Tim isn't touching right now. The neglected, idle projects are exactly the ones it should care about. (Tim agreed this follows from "branch in the running system", but the framing is the assistant's.)
+- Principle: the harness guarantees only what must never fail (user's work untouched, user back on their branch, nothing merged or pushed to main, nothing real sent). Everything recoverable is instructions to the agent. The harness can cheaply verify the end state after a run.
+- Principle: every obstacle can be handled by the harness, the agent or the human; the cheapest wins.
+- Idea: a per-project playbook the agent writes on its first run (how to start, reset the DB, ports, containers) and keeps up to date.
+- Conclusion: from "no long-lived LLMs", each build is a fresh Ye process, not a long-lived sidecar.
+- Idea: the code advisor could be the same Ye engine in a tiny read-only profile.
+- Caution: a bundled Ye must not share the user's own `~/.ye` (config, sessions, memory).
+- Idea: calls that share context (e.g. board members) run close together in time and share a prompt prefix, to make use of the prompt cache.
+- Observation: ideas are cheap in tokens and builds are expensive. Tim's time is expensive when he must give direction and cheap when he only reacts. A middle path: many cheap ideas, quick reactions, build only what he liked.
+- Idea: silence after the freeze's veto window counts as yes; money might still need an explicit yes.
+- Idea: the importance rating itself is a decision and should err upward for money and irreversible things.
+- Idea: stats and significance are computed in code; models get the coarse picture and judge it.
+- Idea: opinions in PERSONALITY files only count when they point at something real (a report, result or source), and the harness confronts a member when reality contradicts it.
+- Idea: unused subscription capacity is close to free, so dreaming could run mostly on leftover windows.
+- Observation: good feelings from real measured results ("this feature brought 40 premiums") avoid the "artificial expectation" problem.
+- Risk: presentation quality. If demos are dull, the weekly ritual dies.
+- Name reasoning: a character name fits a "being" better than a descriptive or invented name.
+
+### Code observations (2026-12-20, may be outdated)
+- Ye's agent loop (`~/ye/src/pipeline`) doesn't import the TUI. It emits an event stream; approvals are events with reply callbacks. `ye -p` (headless) and subagents already run the same loop without the TUI.
+- Ye's session control (queueing, wakeups, always-allow, hooks) lives inside the React component `~/ye/src/components/app.tsx`. A daemon that doesn't touch it can't break the TUI, but would need its own controller.
+- Ye has no server or networking code, no config-dir flag (`~/.ye` is fixed in `src/config/paths.ts`), and process-wide singletons that assume one project per process.
+- `ye -p` forces AUTO mode and turns permission prompts into denials. It supports `--output-format stream-json`, `--model` and `--resume`.
+- The Tola daemon (`~/tola/daemon`) uses a copied, already outdated version of Ye's engine. It has pairing, a job protocol, approval UI and a signed Mac app, but no vision, no local MCP servers, and no browser, computer-use or simulator tools.

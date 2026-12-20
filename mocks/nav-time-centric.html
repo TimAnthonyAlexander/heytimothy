@@ -1,0 +1,1117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freeze · Hey Timothy</title>
+<style>
+:root {
+  --bg: #ffffff;
+  --sidebar: #f7f7f7;
+  --hair: rgba(0, 0, 0, 0.07);
+  --hover: rgba(0, 0, 0, 0.04);
+  --selected: rgba(0, 0, 0, 0.065);
+  --fill: rgba(0, 0, 0, 0.05);
+  --fill-hover: rgba(0, 0, 0, 0.085);
+  --field-border: rgba(0, 0, 0, 0.14);
+  --avatar: #e3e3e3;
+  --ink: #161616;
+  --muted: #666666;
+  --faint: #8a8a8a;
+  --accent: #c02a26;
+  --accent-soft: rgba(192, 42, 38, 0.08);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.1), 0 0 0 1px rgba(0, 0, 0, 0.06);
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--font); font-size: 13px; line-height: 1.5; color: var(--ink);
+  background: var(--bg); -webkit-font-smoothing: antialiased;
+}
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
+
+.ic { width: 16px; height: 16px; flex-shrink: 0; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.ic.s14 { width: 14px; height: 14px; }
+.ic.s20 { width: 20px; height: 20px; }
+
+/* Shell */
+.app { display: flex; height: 100vh; min-width: 1100px; }
+.side {
+  width: 240px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid var(--hair);
+  display: flex; flex-direction: column; padding: 0 10px 10px; overflow-y: auto;
+}
+.titlebar { height: 38px; display: flex; align-items: center; gap: 8px; padding-left: 6px; -webkit-app-region: drag; }
+.titlebar span { width: 12px; height: 12px; border-radius: 50%; background: #dcdcdc; box-shadow: inset 0 0 0 0.5px rgba(0,0,0,0.12); }
+
+.presence {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px; border: 0; background: transparent;
+  border-radius: 10px; cursor: pointer; text-align: left;
+}
+.presence:hover { background: var(--hover); }
+.tavatar {
+  position: relative; width: 32px; height: 32px; border-radius: 50%; background: var(--ink); color: #fff;
+  display: grid; place-items: center; font-weight: 600; font-size: 14px; flex-shrink: 0; letter-spacing: -0.02em;
+}
+.tavatar::after {
+  content: ""; position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%;
+  background: #d4a017; box-shadow: 0 0 0 2px var(--sidebar);
+}
+.presence .who { font-weight: 600; line-height: 1.3; }
+.presence .state { font-size: 12px; color: var(--muted); line-height: 1.3; display: flex; align-items: center; gap: 4px; }
+
+/* The week rail: the sidebar's spine */
+.rail { margin: 6px 0 10px; padding: 0 8px; }
+.rail-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.day { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; padding: 4px 0 2px; border-radius: 8px; cursor: pointer; }
+.day:hover { background: var(--hover); }
+.day .bars { height: 22px; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 2px; }
+.day .bars i { display: block; width: 4px; border-radius: 2px; background: #c9c9c9; }
+.day .bars i.b { background: #8d8d8d; }
+.day .d { font-size: 11px; color: var(--muted); line-height: 1; }
+.day.today .d { color: var(--ink); font-weight: 600; }
+.day.freeze .bars { align-items: center; color: var(--ink); }
+.rail-caption { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 6px; }
+
+.nav { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.item {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 30px; padding: 0 8px;
+  border-radius: 10px; border: 0; background: transparent; color: var(--ink); text-decoration: none;
+  font-size: 13px; text-align: left; cursor: pointer;
+}
+.item .ic, .item .hint { color: var(--muted); }
+.item:hover { background: var(--hover); }
+.item.active { background: var(--selected); }
+.item.active .ic { color: var(--ink); }
+.item .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .hint { font-size: 12px; }
+.item .count { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.item .due { font-size: 11px; font-weight: 600; color: #fff; background: var(--accent); border-radius: 999px; padding: 1px 7px; }
+.item.filter-on { background: var(--selected); }
+.group-label { font-size: 12px; color: var(--muted); padding: 18px 8px 4px; display: flex; justify-content: space-between; align-items: center; }
+.mark {
+  width: 18px; height: 18px; border-radius: 5px; background: var(--avatar); color: var(--ink);
+  display: grid; place-items: center; font-size: 10.5px; font-weight: 600; flex-shrink: 0;
+}
+.mark.lg { width: 22px; height: 22px; font-size: 12px; border-radius: 6px; }
+.side-foot { margin-top: auto; padding-top: 10px; }
+.side-foot .me { border-top: 1px solid var(--hair); margin: 6px -10px 0; padding: 8px 10px 0; }
+.av {
+  width: 22px; height: 22px; border-radius: 50%; background: var(--avatar); display: grid; place-items: center;
+  font-size: 10px; font-weight: 600; flex-shrink: 0; color: var(--ink);
+}
+.av.sm { width: 18px; height: 18px; font-size: 9px; }
+.stack { display: inline-flex; }
+.stack .av { box-shadow: 0 0 0 2px var(--bg); }
+.stack .av + .av { margin-left: -5px; }
+
+/* Main */
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ph { height: 48px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 24px; border-bottom: 1px solid var(--hair); }
+.crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.crumbs li { white-space: nowrap; }
+.crumbs .sep { color: var(--muted); display: flex; }
+.crumbs .cur { font-weight: 600; }
+.crumbs .up { color: var(--muted); }
+.fchip {
+  display: none; align-items: center; gap: 6px; height: 26px; padding: 0 4px 0 6px; border-radius: 6px;
+  background: var(--fill); font-size: 12px; border: 0; cursor: pointer;
+}
+.fchip.on { display: inline-flex; }
+.fchip:hover { background: var(--fill-hover); }
+.body { flex: 1; overflow-y: auto; padding: 40px 40px 72px; }
+.col { max-width: 880px; margin: 0 auto; }
+.col.narrow { max-width: 640px; }
+.view { display: none; }
+.view.on { display: block; }
+
+h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.3; margin: 0; }
+h2 { font-size: 14px; font-weight: 600; letter-spacing: -0.005em; margin: 0; }
+p { margin: 0; }
+.meta { font-size: 12px; color: var(--muted); }
+.muted { color: var(--muted); }
+.lead { color: var(--muted); margin-top: 6px; max-width: 620px; }
+.section { margin-top: 44px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding-bottom: 10px; border-bottom: 1px solid var(--hair); }
+.section-head .meta { white-space: nowrap; }
+.section-desc { color: var(--muted); font-size: 12px; margin-top: 2px; }
+
+.btn {
+  height: 32px; padding: 0 12px; border-radius: 6px; border: 0; font-size: 13px; font-weight: 600;
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap;
+}
+.btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.primary:hover { background: #a92420; }
+.btn.sec { background: var(--fill); color: var(--ink); }
+.btn.sec:hover { background: var(--fill-hover); }
+.btn.ghost { background: transparent; color: var(--muted); font-weight: 500; }
+.btn.ghost:hover { background: var(--hover); color: var(--ink); }
+.iconbtn { width: 28px; height: 28px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.iconbtn:hover { background: var(--hover); color: var(--ink); }
+
+.tag { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--fill); font-size: 12px; color: var(--ink); white-space: nowrap; }
+.tag .ic { color: var(--muted); width: 13px; height: 13px; }
+.size { font-size: 11px; font-weight: 600; color: var(--muted); border: 1px solid var(--hair); border-radius: 5px; padding: 0 5px; line-height: 18px; }
+
+/* Segmented control */
+.seg { display: inline-flex; background: var(--hover); border-radius: 999px; padding: 2px; gap: 2px; }
+.seg button { border: 0; background: transparent; height: 26px; padding: 0 12px; border-radius: 999px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.seg button:hover { color: var(--ink); }
+.seg button.on { background: var(--bg); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+
+/* Rows */
+.rows { list-style: none; margin: 0; padding: 0; }
+.row { display: flex; align-items: center; gap: 12px; padding: 11px 4px; border-bottom: 1px solid var(--hair); }
+.row .kind { color: var(--muted); display: flex; }
+.row .main-t { flex: 1; min-width: 0; }
+.row .t { font-weight: 500; }
+.row .sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+.row .proj { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); width: 130px; flex-shrink: 0; }
+.row .acts { display: flex; gap: 2px; opacity: 0; transition: opacity 120ms; }
+.row:hover .acts, .row:focus-within .acts { opacity: 1; }
+.row .state { font-size: 12px; color: var(--muted); width: 92px; text-align: right; flex-shrink: 0; }
+.row.vetoed .t { text-decoration: line-through; color: var(--muted); }
+.row.vetoed .state { color: var(--ink); }
+.row.deferred .state { color: var(--ink); }
+.row.edited .state { color: var(--ink); }
+.row.ask .state { color: var(--accent); font-weight: 600; }
+.row.hidden-by-filter { display: none; }
+
+.kv { display: flex; align-items: center; min-height: 44px; border-bottom: 1px solid var(--hair); gap: 16px; }
+.kv .k { width: 220px; flex-shrink: 0; }
+.kv .k .d { font-size: 12px; color: var(--muted); }
+.kv .v { flex: 1; display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
+.select { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 8px; border-radius: 6px; cursor: pointer; border: 0; background: transparent; }
+.select:hover { box-shadow: inset 0 0 0 1px var(--field-border); }
+.select .ic { color: var(--muted); width: 14px; height: 14px; }
+
+/* Freeze */
+.title-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
+.progress { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.progress .track { width: 120px; height: 4px; border-radius: 2px; background: var(--fill); overflow: hidden; }
+.progress .track i { display: block; height: 100%; background: var(--ink); border-radius: 2px; transition: width 150ms; }
+.built { display: grid; grid-template-columns: 300px 1fr; gap: 28px; padding: 22px 0; border-bottom: 1px solid var(--hair); }
+.thumb {
+  position: relative; aspect-ratio: 16 / 10; border-radius: 10px; background: #1c1c1e; overflow: hidden; cursor: pointer; border: 0; padding: 0; width: 100%;
+}
+.thumb .phone { position: absolute; left: 50%; top: 14px; bottom: -20px; width: 38%; transform: translateX(-50%); background: #f4f4f2; border-radius: 14px; padding: 18px 10px; }
+.thumb .phone i { display: block; height: 6px; border-radius: 3px; background: #d9d9d6; margin-bottom: 7px; }
+.thumb .phone i.k { background: #1c1c1e; width: 60%; height: 8px; margin-bottom: 12px; }
+.thumb .phone b { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin: 10px 0 12px; }
+.thumb .phone b s { display: block; aspect-ratio: 1; border-radius: 3px; background: #e0e0dc; }
+.thumb .phone b s.f { background: #e2a33b; }
+.thumb .phone b s.r { background: #fff; box-shadow: inset 0 0 0 1.5px #e2a33b; }
+.thumb .play { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: rgba(255,255,255,0.94); display: grid; place-items: center; color: #1c1c1e; box-shadow: 0 2px 10px rgba(0,0,0,0.25); }
+.thumb .play .ic { fill: currentColor; margin-left: 2px; }
+.thumb .dur { position: absolute; right: 8px; bottom: 8px; font-size: 11px; font-weight: 600; color: #fff; background: rgba(0,0,0,0.6); padding: 1px 6px; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.built h3 { font-size: 15px; font-weight: 600; margin: 4px 0 6px; letter-spacing: -0.01em; }
+.built .say { color: var(--ink); margin-top: 10px; padding-left: 12px; border-left: 2px solid var(--hair); }
+.built .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+.built .do { display: flex; gap: 8px; margin-top: 16px; align-items: center; }
+.bar-box { padding: 16px 0 4px; }
+.bar-input { margin-top: 12px; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px; border-radius: 8px; background: var(--hover); }
+.bar-input input { flex: 1; border: 0; background: transparent; font: inherit; color: var(--ink); outline: none; }
+.bar-input input::placeholder { color: var(--muted); }
+.bar-input:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+.subgroup { font-size: 12px; color: var(--muted); padding: 18px 4px 4px; display: flex; align-items: center; gap: 6px; }
+.note { display: flex; gap: 10px; align-items: flex-start; padding: 12px 4px; color: var(--muted); border-bottom: 1px solid var(--hair); }
+.note .ic { margin-top: 2px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--ink); text-decoration: underline; text-decoration-color: var(--field-border); text-underline-offset: 3px; cursor: pointer; }
+.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px); opacity: 0; background: var(--bg); box-shadow: var(--shadow); border-radius: 10px; padding: 8px 14px; font-size: 13px; transition: all 150ms; pointer-events: none; }
+.toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Now */
+.hero { display: flex; align-items: center; gap: 18px; padding: 4px 0 0; }
+.hero .tavatar { width: 52px; height: 52px; font-size: 22px; }
+.hero .tavatar::after { width: 14px; height: 14px; box-shadow: 0 0 0 3px var(--bg); }
+.hero .grow { flex: 1; }
+.states { display: flex; gap: 6px; margin-top: 10px; }
+.st { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--hair); }
+.st.on { color: var(--ink); background: var(--fill); box-shadow: none; }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid var(--hair); }
+.week .wd { padding: 12px 10px 16px; border-right: 1px solid var(--hair); min-height: 210px; }
+.week .wd:last-child { border-right: 0; }
+.week .wd.today { background: var(--sidebar); }
+.week .wh { font-size: 12px; color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between; }
+.week .wd.today .wh { color: var(--ink); font-weight: 600; }
+.ev { font-size: 12px; line-height: 1.35; padding: 6px 0; border-top: 1px solid var(--hair); }
+.ev:first-of-type { border-top: 0; padding-top: 0; }
+.ev .when { color: var(--muted); font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 4px; }
+.ev .when .ic { width: 12px; height: 12px; }
+.ev.raised .when { color: var(--accent); }
+.windows { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; padding-top: 16px; }
+.meter { margin-top: 8px; height: 6px; border-radius: 3px; background: var(--fill); display: flex; overflow: hidden; }
+.meter i { display: block; height: 100%; }
+.meter .you { background: #8d8d8d; }
+.meter .tim { background: var(--ink); }
+.legend { display: flex; gap: 14px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+.legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; vertical-align: 0; background: var(--fill); }
+.legend .l-tim::before { background: var(--ink); }
+.legend .l-you::before { background: #8d8d8d; }
+.hours { display: grid; grid-template-columns: repeat(24, 1fr); gap: 2px; margin-top: 10px; }
+.hours i { height: 18px; border-radius: 3px; background: var(--fill); }
+.hours i.t { background: var(--ink); }
+.hours i.y { background: #c9c9c9; }
+.hours-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+/* Raised */
+.raise { padding: 20px 0 22px; border-bottom: 1px solid var(--hair); }
+.raise .top { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.urgent { color: var(--accent); font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+.raise h3 { font-size: 15px; font-weight: 600; margin: 8px 0 6px; letter-spacing: -0.01em; }
+.raise .facts { display: grid; grid-template-columns: 140px 1fr; row-gap: 6px; margin: 14px 0 16px; }
+.raise .facts dt { color: var(--muted); }
+.raise .facts dd { margin: 0; }
+
+/* Talk */
+.talk { display: flex; flex-direction: column; min-height: calc(100vh - 48px - 112px); }
+.msgs { flex: 1; }
+.msg { display: flex; gap: 12px; padding: 14px 0; }
+.msg .av, .msg .tavatar { width: 28px; height: 28px; font-size: 11px; }
+.msg .tavatar::after { display: none; }
+.msg .name { font-weight: 600; }
+.msg .name .meta { font-weight: 400; margin-left: 6px; }
+.msg .text { margin-top: 2px; max-width: 560px; }
+.msg .voice { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.attach { margin-top: 10px; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--hair); max-width: 460px; }
+.attach .ic { color: var(--muted); }
+.composer { position: sticky; bottom: 0; background: var(--bg); padding-top: 12px; }
+.composer .box { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; box-shadow: inset 0 0 0 1px var(--field-border); }
+.composer input { flex: 1; border: 0; outline: none; font: inherit; background: transparent; color: var(--ink); }
+.composer input::placeholder { color: var(--muted); }
+.micbtn { height: 32px; padding: 0 12px 0 10px; border-radius: 8px; border: 0; background: var(--ink); color: #fff; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; font-size: 12.5px; }
+.micbtn.rec { background: var(--accent); }
+.wave { display: none; align-items: center; gap: 2px; height: 16px; }
+.micbtn.rec .wave { display: inline-flex; }
+.wave i { width: 2px; background: #fff; border-radius: 1px; animation: w 0.9s ease-in-out infinite; }
+.wave i:nth-child(2) { animation-delay: 0.15s; } .wave i:nth-child(3) { animation-delay: 0.3s; } .wave i:nth-child(4) { animation-delay: 0.45s; }
+@keyframes w { 0%, 100% { height: 4px; } 50% { height: 14px; } }
+
+/* Past week, reports, money, settings */
+.stats { display: flex; gap: 36px; margin-top: 24px; }
+.stat .n { font-size: 20px; font-weight: 600; letter-spacing: -0.015em; font-variant-numeric: tabular-nums; }
+.stat .l { font-size: 12px; color: var(--muted); }
+.share { display: flex; align-items: center; gap: 12px; margin-top: 28px; }
+.mini-thumb { width: 72px; height: 45px; border-radius: 6px; background: #1c1c1e; position: relative; flex-shrink: 0; display: grid; place-items: center; color: #fff; }
+.mini-thumb .ic { width: 14px; height: 14px; fill: currentColor; }
+.proj-head { display: flex; align-items: center; gap: 8px; padding: 22px 4px 6px; }
+.proj-head h2 { flex: 1; }
+.tbl { width: 100%; border-collapse: collapse; }
+.tbl th { text-align: left; font-weight: 400; font-size: 12px; color: var(--muted); padding: 0 8px 8px; border-bottom: 1px solid var(--hair); }
+.tbl td { padding: 12px 8px; border-bottom: 1px solid var(--hair); vertical-align: middle; }
+.tbl td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tbl .delta { font-size: 12px; color: var(--muted); margin-left: 6px; }
+.tbl .delta.up { color: var(--ink); }
+.spark { width: 96px; height: 24px; display: block; }
+.spark polyline { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.spark .base { stroke: var(--hair); stroke-width: 1; }
+.chart { margin-top: 18px; }
+.chart svg { width: 100%; height: 200px; display: block; }
+.chart .grid line { stroke: var(--hair); }
+.chart .line { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; }
+.chart .line2 { fill: none; stroke: #b5b5b5; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.chart .mk line { stroke: var(--field-border); stroke-dasharray: 2 3; }
+.chart text { font-size: 11px; fill: var(--muted); font-family: var(--font); }
+.chart .mk text { fill: var(--ink); }
+.read { margin-top: 14px; padding-left: 12px; border-left: 2px solid var(--hair); max-width: 640px; }
+.big-n { font-size: 32px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.tabs { display: flex; gap: 2px; margin-top: 16px; border-bottom: 1px solid var(--hair); }
+.tabs button { border: 0; background: none; height: 34px; padding: 0 10px; font-size: 13px; color: var(--muted); cursor: pointer; position: relative; }
+.tabs button:hover { color: var(--ink); }
+.tabs button.on { color: var(--ink); font-weight: 600; }
+.tabs button.on::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; background: var(--ink); border-radius: 1px; }
+.tabpanel { display: none; }
+.tabpanel.on { display: block; }
+.saved { font-size: 12px; color: var(--muted); min-width: 40px; text-align: right; }
+</style>
+</head>
+<body>
+<!-- Lucide icons (stroke, 24 viewBox) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></symbol>
+  <symbol id="i-snow" viewBox="0 0 24 24"><line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" x2="4" y1="22" y2="15"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></symbol>
+  <symbol id="i-msg" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+  <symbol id="i-pres" viewBox="0 0 24 24"><path d="M2 3h20"/><path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3"/><path d="m7 21 5-5 5 5"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chevd" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+  <symbol id="i-branch" viewBox="0 0 24 24"><line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 3 20 12 6 21 6 3"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-euro" viewBox="0 0 24 24"><path d="M4 10h12"/><path d="M4 14h9"/><path d="M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2"/></symbol>
+  <symbol id="i-monitor" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></symbol>
+  <symbol id="i-wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+  <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3v3"/><path d="M12 18v3"/><path d="M3 12h3"/><path d="M18 12h3"/><path d="m5.6 5.6 2.1 2.1"/><path d="m16.3 16.3 2.1 2.1"/><path d="m5.6 18.4 2.1-2.1"/><path d="m16.3 7.7 2.1-2.1"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" x2="12" y1="2" y2="15"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></symbol>
+</svg>
+
+<div class="app">
+<!-- ============ SIDEBAR ============ -->
+<aside class="side" aria-label="Main">
+  <div class="titlebar" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <button class="presence" data-go="now" aria-label="Timothy, waiting for your freeze. Open Now">
+    <span class="tavatar" aria-hidden="true">T</span>
+    <span>
+      <span class="who">Timothy</span>
+      <span class="state"><svg class="ic s14"><use href="#i-hourglass"/></svg>Waiting for your freeze</span>
+    </span>
+  </button>
+
+  <div class="rail" aria-label="This week">
+    <div class="rail-days">
+      <button class="day" data-go="now" title="Mon 11: dreamt 9 ideas"><span class="bars"><i style="height:9px"></i><i style="height:5px"></i></span><span class="d">M</span></button>
+      <button class="day" data-go="now" title="Tue 12: built streak repair (Lairner)"><span class="bars"><i class="b" style="height:20px"></i><i style="height:6px"></i></span><span class="d">T</span></button>
+      <button class="day" data-go="now" title="Wed 13: dreamt 6 ideas, board vote"><span class="bars"><i style="height:12px"></i><i style="height:8px"></i></span><span class="d">W</span></button>
+      <button class="day" data-go="raised" title="Thu 14: raised PayPal checkout bug"><span class="bars"><i class="b" style="height:14px"></i><i style="height:4px"></i></span><span class="d">T</span></button>
+      <button class="day" data-go="now" title="Fri 15: built tasting-set page (Olive oil)"><span class="bars"><i class="b" style="height:18px"></i><i style="height:7px"></i></span><span class="d">F</span></button>
+      <button class="day" data-go="now" title="Sat 16: recorded videos, wrote presentation"><span class="bars"><i style="height:10px"></i></span><span class="d">S</span></button>
+      <button class="day today freeze" data-go="freeze" title="Sun 17: freeze, today"><span class="bars"><svg class="ic s14"><use href="#i-snow"/></svg></span><span class="d">S</span></button>
+    </div>
+    <div class="rail-caption"><span>Jan 11 – 17</span><span>Freeze today</span></div>
+  </div>
+
+  <ul class="nav">
+    <li><button class="item" data-go="now"><svg class="ic"><use href="#i-clock"/></svg><span class="lbl">Now</span></button></li>
+    <li><button class="item active" data-go="freeze"><svg class="ic"><use href="#i-snow"/></svg><span class="lbl">Freeze</span><span class="due">Open</span></button></li>
+    <li><button class="item" data-go="raised"><svg class="ic"><use href="#i-flag"/></svg><span class="lbl">Raised mid-week</span><span class="count">1</span></button></li>
+    <li><button class="item" data-go="talk"><svg class="ic"><use href="#i-mic"/></svg><span class="lbl">Talk to Timothy</span><span class="hint">Space</span></button></li>
+  </ul>
+
+  <div class="group-label">Past weeks</div>
+  <ul class="nav">
+    <li><button class="item" data-go="week" data-week="Jan 4 – 10"><svg class="ic"><use href="#i-pres"/></svg><span class="lbl">Jan 4 – 10</span><span class="count">8 shipped</span></button></li>
+    <li><button class="item" data-go="week" data-week="Dec 28 – Jan 3"><svg class="ic"><use href="#i-pres"/></svg><span class="lbl">Dec 28 – Jan 3</span><span class="count">5</span></button></li>
+    <li><button class="item" data-go="week" data-week="Dec 21 – 27"><svg class="ic"><use href="#i-pres"/></svg><span class="lbl">Dec 21 – 27</span><span class="count">3</span></button></li>
+  </ul>
+
+  <div class="group-label">Over time</div>
+  <ul class="nav">
+    <li><button class="item" data-go="reports"><svg class="ic"><use href="#i-chart"/></svg><span class="lbl">Reports</span></button></li>
+    <li><button class="item" data-go="money"><svg class="ic"><use href="#i-wallet"/></svg><span class="lbl">Allowance</span><span class="count">61 €</span></button></li>
+  </ul>
+
+  <div class="group-label">Show only</div>
+  <ul class="nav" id="projects">
+    <li><button class="item" data-filter="BuyAllBricks"><span class="mark">B</span><span class="lbl">BuyAllBricks</span><span class="stack"><span class="av sm">M</span></span></button></li>
+    <li><button class="item" data-filter="Olive oil"><span class="mark">O</span><span class="lbl">Olive oil brand</span><span class="stack"><span class="av sm">M</span><span class="av sm">L</span></span></button></li>
+    <li><button class="item" data-filter="Lairner"><span class="mark">L</span><span class="lbl">Lairner</span><span class="stack"><span class="av sm">J</span><span class="av sm">S</span></span></button></li>
+    <li><button class="item" data-filter="Tola"><span class="mark">T</span><span class="lbl">Tola</span></button></li>
+    <li><button class="item" data-filter="Coalla"><span class="mark">C</span><span class="lbl">Coalla</span><span class="stack"><span class="av sm">A</span><span class="av sm">F</span><span class="av sm">N</span></span></button></li>
+  </ul>
+
+  <div class="side-foot">
+    <ul class="nav">
+      <li><button class="item" data-go="settings"><svg class="ic"><use href="#i-sliders"/></svg><span class="lbl">Settings</span></button></li>
+    </ul>
+    <div class="me">
+      <button class="item"><span class="av">TA</span><span class="lbl">Tim Alexander</span></button>
+    </div>
+  </div>
+</aside>
+
+<!-- ============ MAIN ============ -->
+<div class="main">
+  <header class="ph">
+    <ol class="crumbs" id="crumbs"><li class="cur">Freeze</li></ol>
+    <button class="fchip" id="fchip" aria-label="Clear project filter"><span class="mark" id="fchip-mark">B</span><span id="fchip-name">BuyAllBricks</span><svg class="ic s14"><use href="#i-x"/></svg></button>
+    <div id="actions" style="display:flex;gap:8px"></div>
+  </header>
+
+  <div class="body" id="scroller">
+<!-- ============ FREEZE (the heart) ============ -->
+<section class="view on" id="v-freeze" data-title="Freeze" data-crumbs="Freeze|Week of Jan 18">
+ <div class="col">
+  <div class="title-row">
+   <div>
+    <p class="meta">Sunday, January 17 · opened 18:00</p>
+    <h1 style="margin-top:4px">Freeze for the week of January 18</h1>
+    <p class="lead">Nothing runs while the freeze is open. Look at what Timothy built, set the bar, then veto, edit or defer what's planned. Anything you leave alone goes ahead when you close the freeze.</p>
+   </div>
+   <div class="progress"><span id="fz-count">2 of 9 decided</span><span class="track"><i id="fz-bar" style="width:22%"></i></span></div>
+  </div>
+
+  <!-- 1. What was built -->
+  <div class="section">
+   <div class="section-head">
+    <div><h2>What Timothy built last week</h2><p class="section-desc">Each lives on its own branch in the project. Nothing is merged until you say so.</p></div>
+    <span class="meta">3 builds · 2 projects</span>
+   </div>
+
+   <div class="built" data-p="Lairner">
+    <button class="thumb" aria-label="Play video: streak repair, 1 minute 42" data-toast="Plays the 1:42 video Timothy made with Tim Studio.">
+     <span class="phone"><i class="k"></i><i style="width:80%"></i><b><s class="f"></s><s class="f"></s><s class="f"></s><s class="r"></s><s class="f"></s><s class="f"></s><s></s></b><i style="width:70%"></i><i style="width:50%"></i></span>
+     <span class="play"><svg class="ic s20"><use href="#i-play"/></svg></span>
+     <span class="dur">1:42</span>
+    </button>
+    <div>
+     <p class="meta" style="display:flex;align-items:center;gap:6px"><span class="mark">L</span>Lairner · built Tuesday night</p>
+     <h3>Repair a broken streak once a week</h3>
+     <p class="muted">When a learner misses one day, the streak shows a cracked tile they can fix by doing two lessons the next day. Works offline, no schema change.</p>
+     <p class="say">"Three of the last five reviews mention losing a long streak. This is the cheapest thing I could think of that answers them."</p>
+     <div class="tags">
+      <span class="tag"><svg class="ic"><use href="#i-branch"/></svg>timothy/streak-repair</span>
+      <span class="tag"><svg class="ic"><use href="#i-monitor"/></svg>Running on localhost:5173</span>
+      <span class="tag"><svg class="ic"><use href="#i-check"/></svg>14 tests pass</span>
+     </div>
+     <div class="do">
+      <button class="btn sec sm" data-toast="Merged into main locally. Not pushed."><svg class="ic s14"><use href="#i-check"/></svg>Merge</button>
+      <button class="btn sec sm" data-toast="Kept on its branch for another week.">Keep testing</button>
+      <button class="btn ghost sm" data-toast="Branch deleted. Timothy noted why.">Discard</button>
+     </div>
+    </div>
+   </div>
+
+   <ul class="rows">
+    <li class="row" data-p="Olive oil">
+     <span class="kind"><svg class="ic"><use href="#i-pres"/></svg></span>
+     <div class="main-t"><div class="t">Landing page for a 3-bottle tasting set</div><div class="sub">Screenshots and a "test this" checklist · branch timothy/tasting-set</div></div>
+     <span class="proj"><span class="mark">O</span>Olive oil brand</span>
+     <button class="btn ghost sm">Open</button>
+    </li>
+    <li class="row" data-p="BuyAllBricks">
+     <span class="kind"><svg class="ic"><use href="#i-pres"/></svg></span>
+     <div class="main-t"><div class="t">Experiment: show price history on set pages</div><div class="sub">XS dream, 6 screenshots · Timothy thinks it's nice but won't move sales</div></div>
+     <span class="proj"><span class="mark">B</span>BuyAllBricks</span>
+     <button class="btn ghost sm">Open</button>
+    </li>
+   </ul>
+  </div>
+
+  <!-- 2. The bar -->
+  <div class="section">
+   <div class="section-head">
+    <div><h2>Set the bar</h2><p class="section-desc">What Timothy may do next week without asking. Projects can have their own.</p></div>
+    <span class="meta">Last week: small features</span>
+   </div>
+   <div class="bar-box">
+    <div class="seg" role="group" aria-label="Bar for next week" id="barseg">
+     <button>Nothing, rest week</button>
+     <button>Only minor fixes</button>
+     <button class="on">Small features</button>
+     <button>Anything, don't break things</button>
+    </div>
+    <label class="bar-input"><svg class="ic" style="color:var(--muted)"><use href="#i-shield"/></svg><input placeholder="Add a rule in your words, e.g. &quot;Don't touch the Lairner payment flow&quot;" value=""></label>
+    <p class="meta" style="margin-top:10px">Overrides: <span class="muted">Coalla</span> only minor fixes · <span class="muted">Tola</span> skipped, it has uncommitted changes</p>
+   </div>
+  </div>
+
+  <!-- 3. Planned -->
+  <div class="section">
+   <div class="section-head">
+    <div><h2>Planned for next week</h2><p class="section-desc">Proposals from dreams, bug hunts and the board. Two need a clear yes.</p></div>
+    <span class="meta">9 items</span>
+   </div>
+   <ul class="rows" id="planned">
+    <li class="subgroup"><svg class="ic s14"><use href="#i-help"/></svg>Needs your yes</li>
+    <li class="row ask" data-p="Olive oil">
+     <span class="kind"><svg class="ic"><use href="#i-euro"/></svg></span>
+     <div class="main-t"><div class="t">Spend 12 € on a one-week ad test for the tasting set</div><div class="sub">From the allowance · board voted 3 to 0 · stops itself at 12 €</div></div>
+     <span class="proj"><span class="mark">O</span>Olive oil brand</span>
+     <div class="acts" style="opacity:1"><button class="btn sec sm" data-answer="yes">Yes</button><button class="btn ghost sm" data-answer="no">No</button></div>
+     <span class="state">Needs your yes</span>
+    </li>
+    <li class="row ask" data-p="Lairner">
+     <span class="kind"><svg class="ic"><use href="#i-help"/></svg></span>
+     <div class="main-t"><div class="t">Add a yearly Premium plan at 39 €</div><div class="sub">"Monthly only makes people cancel after the exam. A yearly plan keeps them." · touches pricing</div></div>
+     <span class="proj"><span class="mark">L</span>Lairner</span>
+     <div class="acts" style="opacity:1"><button class="btn sec sm" data-answer="yes">Yes</button><button class="btn ghost sm" data-answer="no">No</button></div>
+     <span class="state">Needs your yes</span>
+    </li>
+
+    <li class="subgroup"><svg class="ic s14"><use href="#i-arrow"/></svg>Goes ahead unless you say otherwise</li>
+    <li class="row" data-p="BuyAllBricks">
+     <span class="kind"><svg class="ic"><use href="#i-wrench"/></svg></span>
+     <div class="main-t"><div class="t">Price sync skips sets with umlauts in the name</div><div class="sub">Found while browsing as a German collector · 41 sets affected</div></div>
+     <span class="proj"><span class="mark">B</span>BuyAllBricks</span><span class="size">XS</span>
+     <div class="acts"><button class="iconbtn" title="Edit" data-act="edit"><svg class="ic"><use href="#i-pencil"/></svg></button><button class="iconbtn" title="Defer to a later freeze" data-act="defer"><svg class="ic"><use href="#i-clock"/></svg></button><button class="iconbtn" title="Veto" data-act="veto"><svg class="ic"><use href="#i-x"/></svg></button></div>
+     <span class="state">Goes ahead</span>
+    </li>
+    <li class="row" data-p="BuyAllBricks">
+     <span class="kind"><svg class="ic"><use href="#i-bulb"/></svg></span>
+     <div class="main-t"><div class="t">Price-drop alerts for watched sets</div><div class="sub">Dreamt Wednesday · 2 of 3 advisors for · Moritz's part of the presentation</div></div>
+     <span class="proj"><span class="mark">B</span>BuyAllBricks</span><span class="size">M</span>
+     <div class="acts"><button class="iconbtn" title="Edit" data-act="edit"><svg class="ic"><use href="#i-pencil"/></svg></button><button class="iconbtn" title="Defer to a later freeze" data-act="defer"><svg class="ic"><use href="#i-clock"/></svg></button><button class="iconbtn" title="Veto" data-act="veto"><svg class="ic"><use href="#i-x"/></svg></button></div>
+     <span class="state">Goes ahead</span>
+    </li>
+    <li class="row" data-p="Olive oil">
+     <span class="kind"><svg class="ic"><use href="#i-bulb"/></svg></span>
+     <div class="main-t"><div class="t">Harvest date on every bottle page</div><div class="sub">Dreamt Monday · Lena mentioned it in the shared doc in December</div></div>
+     <span class="proj"><span class="mark">O</span>Olive oil brand</span><span class="size">XS</span>
+     <div class="acts"><button class="iconbtn" title="Edit" data-act="edit"><svg class="ic"><use href="#i-pencil"/></svg></button><button class="iconbtn" title="Defer to a later freeze" data-act="defer"><svg class="ic"><use href="#i-clock"/></svg></button><button class="iconbtn" title="Veto" data-act="veto"><svg class="ic"><use href="#i-x"/></svg></button></div>
+     <span class="state">Goes ahead</span>
+    </li>
+    <li class="row" data-p="Lairner">
+     <span class="kind"><svg class="ic"><use href="#i-bulb"/></svg></span>
+     <div class="main-t"><div class="t">Ask for the learner's level before the language</div><div class="sub">Onboarding drop-off is 38 % on the second screen · S build</div></div>
+     <span class="proj"><span class="mark">L</span>Lairner</span><span class="size">S</span>
+     <div class="acts"><button class="iconbtn" title="Edit" data-act="edit"><svg class="ic"><use href="#i-pencil"/></svg></button><button class="iconbtn" title="Defer to a later freeze" data-act="defer"><svg class="ic"><use href="#i-clock"/></svg></button><button class="iconbtn" title="Veto" data-act="veto"><svg class="ic"><use href="#i-x"/></svg></button></div>
+     <span class="state">Goes ahead</span>
+    </li>
+    <li class="row vetoed" data-p="Coalla">
+     <span class="kind"><svg class="ic"><use href="#i-bulb"/></svg></span>
+     <div class="main-t"><div class="t">Remove invite-by-link, nobody used it in 60 days</div><div class="sub">Decision · Anna built it, ask her first</div></div>
+     <span class="proj"><span class="mark">C</span>Coalla</span><span class="size">S</span>
+     <div class="acts"><button class="iconbtn" title="Undo" data-act="undo"><svg class="ic"><use href="#i-history"/></svg></button></div>
+     <span class="state">Vetoed</span>
+    </li>
+    <li class="row" data-p="Coalla">
+     <span class="kind"><svg class="ic"><use href="#i-wrench"/></svg></span>
+     <div class="main-t"><div class="t">Shared list shows "undefined" when a friend leaves</div><div class="sub">Found while using it as a group of four</div></div>
+     <span class="proj"><span class="mark">C</span>Coalla</span><span class="size">XS</span>
+     <div class="acts"><button class="iconbtn" title="Edit" data-act="edit"><svg class="ic"><use href="#i-pencil"/></svg></button><button class="iconbtn" title="Defer to a later freeze" data-act="defer"><svg class="ic"><use href="#i-clock"/></svg></button><button class="iconbtn" title="Veto" data-act="veto"><svg class="ic"><use href="#i-x"/></svg></button></div>
+     <span class="state">Goes ahead</span>
+    </li>
+    <li class="row deferred" data-p="Lairner">
+     <span class="kind"><svg class="ic"><use href="#i-bulb"/></svg></span>
+     <div class="main-t"><div class="t">Weekly email with the words you got wrong</div><div class="sub">Dreamt Thursday · sends nothing real, preview only</div></div>
+     <span class="proj"><span class="mark">L</span>Lairner</span><span class="size">M</span>
+     <div class="acts"><button class="iconbtn" title="Undo" data-act="undo"><svg class="ic"><use href="#i-history"/></svg></button></div>
+     <span class="state">Deferred</span>
+    </li>
+    <li class="note" data-p="Tola"><svg class="ic"><use href="#i-pause"/></svg><span>Tola gets no work this week: 4 files have uncommitted changes. <button class="linkish">Show files</button></span></li>
+   </ul>
+   <p class="meta" style="margin-top:14px">Timothy also dreamt 17 ideas he dropped himself. <button class="linkish meta">See why</button></p>
+  </div>
+ </div>
+</section>
+<!-- ============ NOW ============ -->
+<section class="view" id="v-now" data-title="Now" data-crumbs="Now">
+ <div class="col">
+  <div class="hero">
+   <span class="tavatar" aria-hidden="true">T</span>
+   <div class="grow">
+    <p class="meta">Sunday, January 17 · 19:24</p>
+    <h1 style="margin-top:2px">Timothy is waiting for your freeze</h1>
+    <div class="states" aria-label="What Timothy can be doing">
+     <span class="st"><svg class="ic s14"><use href="#i-moon"/></svg>Dreaming</span>
+     <span class="st"><svg class="ic s14"><use href="#i-branch"/></svg>Building</span>
+     <span class="st on"><svg class="ic s14"><use href="#i-hourglass"/></svg>Waiting for you</span>
+     <span class="st"><svg class="ic s14"><use href="#i-pause"/></svg>Resting</span>
+    </div>
+   </div>
+   <button class="btn primary" data-go="freeze"><svg class="ic s14"><use href="#i-snow"/></svg>Open freeze</button>
+  </div>
+
+  <div class="section">
+   <div class="section-head">
+    <div><h2>This week</h2><p class="section-desc">What Timothy did, night by night. Most of it waits for tonight's freeze.</p></div>
+    <span class="meta">Jan 11 – 17</span>
+   </div>
+   <div class="week">
+    <div class="wd"><div class="wh"><span>Mon 11</span></div>
+     <div class="ev" data-p="Olive oil"><div class="when"><svg class="ic"><use href="#i-moon"/></svg>01:10</div>Dreamt 9 ideas, kept 3</div>
+     <div class="ev" data-p="Coalla"><div class="when"><svg class="ic"><use href="#i-users"/></svg>03:40</div>Used Coalla as a group of four</div>
+    </div>
+    <div class="wd"><div class="wh"><span>Tue 12</span></div>
+     <div class="ev" data-p="Lairner"><div class="when"><svg class="ic"><use href="#i-branch"/></svg>00:50</div>Built streak repair in Lairner</div>
+     <div class="ev" data-p="Lairner"><div class="when"><svg class="ic"><use href="#i-check"/></svg>04:15</div>Recorded a 1:42 video of it</div>
+    </div>
+    <div class="wd"><div class="wh"><span>Wed 13</span></div>
+     <div class="ev" data-p="BuyAllBricks"><div class="when"><svg class="ic"><use href="#i-moon"/></svg>01:30</div>Dreamt 6 ideas for BuyAllBricks</div>
+     <div class="ev" data-p="BuyAllBricks"><div class="when"><svg class="ic"><use href="#i-users"/></svg>02:05</div>Asked 3 advisors about price alerts</div>
+    </div>
+    <div class="wd"><div class="wh"><span>Thu 14</span></div>
+     <div class="ev raised" data-p="Olive oil"><div class="when"><svg class="ic"><use href="#i-flag"/></svg>09:12</div>Raised: PayPal checkout fails</div>
+     <div class="ev" data-p="Tola"><div class="when"><svg class="ic"><use href="#i-pause"/></svg>23:00</div>Skipped Tola, uncommitted work</div>
+    </div>
+    <div class="wd"><div class="wh"><span>Fri 15</span></div>
+     <div class="ev" data-p="Olive oil"><div class="when"><svg class="ic"><use href="#i-branch"/></svg>01:05</div>Built the tasting-set page</div>
+     <div class="ev" data-p="Olive oil"><div class="when"><svg class="ic"><use href="#i-wrench"/></svg>05:20</div>Fixed PayPal, approved by you</div>
+    </div>
+    <div class="wd"><div class="wh"><span>Sat 16</span></div>
+     <div class="ev" data-p="BuyAllBricks"><div class="when"><svg class="ic"><use href="#i-sparkle"/></svg>02:00</div>Tried price history, XS</div>
+     <div class="ev"><div class="when"><svg class="ic"><use href="#i-pres"/></svg>04:40</div>Put the presentation together</div>
+    </div>
+    <div class="wd today"><div class="wh"><span>Sun 17</span><span>Today</span></div>
+     <div class="ev"><div class="when"><svg class="ic"><use href="#i-snow"/></svg>18:00</div>Freeze opened. Nothing runs until you close it.</div>
+    </div>
+   </div>
+  </div>
+
+  <div class="section">
+   <div class="section-head">
+    <div><h2>When Timothy works</h2><p class="section-desc">Mostly on the parts of your subscription you leave unused.</p></div>
+    <button class="btn ghost sm" data-go="settings">Change hours</button>
+   </div>
+   <div class="windows">
+    <div>
+     <p>Weekly window</p>
+     <div class="meter"><i class="you" style="width:46%"></i><i class="tim" style="width:21%"></i></div>
+     <div class="legend"><span class="l-you">You 46 %</span><span class="l-tim">Timothy 21 %</span><span>Free 33 %</span></div>
+    </div>
+    <div>
+     <p>A usual day</p>
+     <div class="hours" aria-hidden="true">
+      <i class="t"></i><i class="t"></i><i class="t"></i><i class="t"></i><i class="t"></i><i class="t"></i><i></i><i></i><i></i><i class="y"></i><i class="y"></i><i class="y"></i><i></i><i class="y"></i><i class="y"></i><i class="y"></i><i class="y"></i><i class="y"></i><i></i><i></i><i class="y"></i><i class="y"></i><i></i><i></i>
+     </div>
+     <div class="hours-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>24</span></div>
+    </div>
+   </div>
+   <p class="meta" style="margin-top:16px">Next: Monday 00:30, after you close the freeze. Laptop open, plugged in.</p>
+  </div>
+ </div>
+</section>
+
+<!-- ============ RAISED MID-WEEK ============ -->
+<section class="view" id="v-raised" data-title="Raised mid-week" data-crumbs="Raised mid-week">
+ <div class="col">
+  <h1>Raised mid-week</h1>
+  <p class="lead">Almost everything waits for the freeze. Timothy raises only what can't wait a week: bugs that hurt users now, and money.</p>
+
+  <div class="section">
+   <div class="section-head"><h2>Open</h2><span class="meta">1</span></div>
+   <div class="raise" data-p="Olive oil">
+    <div class="top"><span class="mark">O</span>Olive oil brand · Thursday 09:12 · <span class="urgent"><svg class="ic s14"><use href="#i-alert"/></svg>This week, not next week</span></div>
+    <h3>Refunds through PayPal fail since the shop plugin update</h3>
+    <p class="muted" style="max-width:640px">Two customers asked for refunds on Thursday and both got an error. Orders still go through, only refunds break. I found the cause: the update renamed one setting. The fix is two lines and reversible.</p>
+    <dl class="facts">
+     <dt>Affects</dt><dd>Refunds only, 2 so far</dd>
+     <dt>Fix</dt><dd>XS, on branch timothy/paypal-refund, tested locally</dd>
+     <dt>If it waits</dt><dd>About 3 more failed refunds until next Monday</dd>
+     <dt>Who should know</dt><dd><span class="stack" style="vertical-align:middle"><span class="av sm">M</span><span class="av sm">L</span></span> Moritz and Lena</dd>
+    </dl>
+    <div style="display:flex;gap:8px">
+     <button class="btn primary sm" data-toast="Approved. Timothy builds it tonight.">Fix it now</button>
+     <button class="btn sec sm" data-toast="Moved to the next freeze.">Wait for the freeze</button>
+    </div>
+   </div>
+  </div>
+
+  <div class="section">
+   <div class="section-head"><h2>Earlier</h2><span class="meta">Last 4 weeks</span></div>
+   <ul class="rows">
+    <li class="row" data-p="BuyAllBricks"><span class="kind"><svg class="ic"><use href="#i-wrench"/></svg></span><div class="main-t"><div class="t">The LEGO price source blocked the scraper</div><div class="sub">Jan 6 · fixed the same night</div></div><span class="proj"><span class="mark">B</span>BuyAllBricks</span><span class="state">Fixed</span></li>
+    <li class="row" data-p="Lairner"><span class="kind"><svg class="ic"><use href="#i-euro"/></svg></span><div class="main-t"><div class="t">App Store renewal of the developer account due in 3 days</div><div class="sub">Dec 30 · you paid it yourself</div></div><span class="proj"><span class="mark">L</span>Lairner</span><span class="state">Done</span></li>
+    <li class="row" data-p="Coalla"><span class="kind"><svg class="ic"><use href="#i-wrench"/></svg></span><div class="main-t"><div class="t">Sign-in loops on iOS 18.3</div><div class="sub">Dec 22 · you said it could wait</div></div><span class="proj"><span class="mark">C</span>Coalla</span><span class="state">Waited</span></li>
+   </ul>
+  </div>
+ </div>
+</section>
+
+<!-- ============ TALK ============ -->
+<section class="view" id="v-talk" data-title="Talk to Timothy" data-crumbs="Talk to Timothy">
+ <div class="col narrow talk">
+  <div class="msgs">
+   <p class="meta" style="text-align:center;padding-bottom:8px">Today</p>
+   <div class="msg"><span class="av">TA</span><div><div class="name">Tim<span class="meta">19:02</span></div><div class="text">Why do you keep pushing Coalla? None of us opened it in weeks.</div><div class="voice"><svg class="ic s14"><use href="#i-mic"/></svg>Spoken, 0:07</div></div></div>
+   <div class="msg"><span class="tavatar">T</span><div><div class="name">Timothy<span class="meta">19:02</span></div><div class="text">That's the reason. Nobody committed for 23 days, and Anna, Felix and Nico still have it on their phones. I'm proposing small fixes, not features. If you'd rather let it rest, say so and I'll stop until you bring it up.</div></div></div>
+   <div class="msg"><span class="av">TA</span><div><div class="name">Tim<span class="meta">19:04</span></div><div class="text">Keep the bug fixes. And stop proposing a subscription for Tola, I'm not doing that.</div><div class="voice"><svg class="ic s14"><use href="#i-mic"/></svg>Spoken, 0:05</div></div></div>
+   <div class="msg"><span class="tavatar">T</span><div><div class="name">Timothy<span class="meta">19:04</span></div><div class="text">Noted for Tola. I still think a one-time unlock would sell, so I'll bring it back only with numbers. Coalla keeps the bar "only minor fixes" in this freeze.</div>
+    <div class="attach"><svg class="ic"><use href="#i-snow"/></svg><span style="flex:1">Changed in tonight's freeze: Coalla, only minor fixes</span><button class="btn ghost sm" data-go="freeze">Show</button></div>
+   </div></div>
+  </div>
+  <div class="composer">
+   <div class="box">
+    <input placeholder="Ask Timothy, or hold Space to talk" aria-label="Message to Timothy">
+    <button class="micbtn" id="mic"><svg class="ic s14"><use href="#i-mic"/></svg><span class="wave"><i></i><i></i><i></i><i></i></span><span id="mic-l">Hold to talk</span></button>
+   </div>
+   <p class="meta" style="margin-top:8px;text-align:center">Timothy proposes. You decide. Anything you agree on lands in the next freeze.</p>
+  </div>
+ </div>
+</section>
+<!-- ============ PAST WEEK (presentation + freeze record) ============ -->
+<section class="view" id="v-week" data-title="Jan 4 – 10" data-crumbs="Past weeks|Jan 4 – 10">
+ <div class="col">
+  <p class="meta">Presentation · sent Sunday, January 10</p>
+  <h1 style="margin-top:4px" id="week-title">Week of January 4</h1>
+  <p class="lead">What Timothy suggested, what you let through, and what came of it.</p>
+  <div class="stats">
+   <div class="stat"><div class="n">11</div><div class="l">Proposed</div></div>
+   <div class="stat"><div class="n">8</div><div class="l">Went ahead</div></div>
+   <div class="stat"><div class="n">2</div><div class="l">Vetoed</div></div>
+   <div class="stat"><div class="n">1</div><div class="l">Deferred</div></div>
+   <div class="stat"><div class="n">4</div><div class="l">Merged by you</div></div>
+  </div>
+
+  <div class="share">
+   <span class="meta">Show the part for</span>
+   <div class="seg" role="group" aria-label="Show the part for" id="shareseg">
+    <button class="on" data-share="">Me, all projects</button>
+    <button data-share="BuyAllBricks,Olive oil">Moritz</button>
+    <button data-share="Olive oil">Lena</button>
+    <button data-share="Lairner">Jonas and Sara</button>
+    <button data-share="Coalla">Coalla friends</button>
+   </div>
+   <span style="flex:1"></span>
+   <button class="btn sec sm" data-toast="Link copied. It shows only their projects."><svg class="ic s14"><use href="#i-share"/></svg>Copy link</button>
+  </div>
+
+  <div data-p="Lairner" class="wk">
+   <div class="proj-head"><span class="mark lg">L</span><h2>Lairner</h2><span class="stack"><span class="av sm">J</span><span class="av sm">S</span></span></div>
+   <ul class="rows">
+    <li class="row"><span class="mini-thumb"><svg class="ic"><use href="#i-play"/></svg></span><div class="main-t"><div class="t">Shorter onboarding, 4 screens instead of 7</div><div class="sub">Video 0:58 · merged Monday · 9 more premium since, too early to tell why</div></div><span class="state">Merged</span></li>
+    <li class="row"><span class="kind"><svg class="ic"><use href="#i-wrench"/></svg></span><div class="main-t"><div class="t">Audio cut off on the last word of a sentence</div><div class="sub">Fixed and gone from reviews</div></div><span class="state">Merged</span></li>
+    <li class="row vetoed"><span class="kind"><svg class="ic"><use href="#i-bulb"/></svg></span><div class="main-t"><div class="t">Leaderboard between friends</div><div class="sub">You: "Not that kind of app"</div></div><span class="state">Vetoed</span></li>
+   </ul>
+  </div>
+  <div data-p="BuyAllBricks" class="wk">
+   <div class="proj-head"><span class="mark lg">B</span><h2>BuyAllBricks</h2><span class="stack"><span class="av sm">M</span></span></div>
+   <ul class="rows">
+    <li class="row"><span class="mini-thumb"><svg class="ic"><use href="#i-play"/></svg></span><div class="main-t"><div class="t">Compare a set across 6 shops on one page</div><div class="sub">Video 1:20 · merged Wednesday · clicks to shops doubled, from 140 to 290</div></div><span class="state">Merged</span></li>
+    <li class="row"><span class="kind"><svg class="ic"><use href="#i-bulb"/></svg></span><div class="main-t"><div class="t">Newsletter for retiring sets</div><div class="sub">Built as a test, you said "later"</div></div><span class="state">Deferred</span></li>
+   </ul>
+  </div>
+  <div data-p="Olive oil" class="wk">
+   <div class="proj-head"><span class="mark lg">O</span><h2>Olive oil brand</h2><span class="stack"><span class="av sm">M</span><span class="av sm">L</span></span></div>
+   <ul class="rows">
+    <li class="row"><span class="kind"><svg class="ic"><use href="#i-pres"/></svg></span><div class="main-t"><div class="t">Three styles for product photos, as screenshots</div><div class="sub">Lena picked the second one</div></div><span class="state">Merged</span></li>
+    <li class="row vetoed"><span class="kind"><svg class="ic"><use href="#i-euro"/></svg></span><div class="main-t"><div class="t">Spend 20 € on Google Shopping</div><div class="sub">You: "Not before the tasting set"</div></div><span class="state">Vetoed</span></li>
+   </ul>
+  </div>
+  <div data-p="Coalla" class="wk">
+   <div class="proj-head"><span class="mark lg">C</span><h2>Coalla</h2><span class="stack"><span class="av sm">A</span><span class="av sm">F</span><span class="av sm">N</span></span></div>
+   <ul class="rows">
+    <li class="row"><span class="kind"><svg class="ic"><use href="#i-wrench"/></svg></span><div class="main-t"><div class="t">Dark mode text unreadable in list headers</div><div class="sub">Fixed on branch, waiting for you to merge</div></div><span class="state">On branch</span></li>
+   </ul>
+  </div>
+ </div>
+</section>
+
+<!-- ============ REPORTS ============ -->
+<section class="view" id="v-reports" data-title="Reports" data-crumbs="Over time|Reports">
+ <div class="col">
+  <div class="title-row">
+   <div><h1>Reports</h1><p class="lead">Numbers from each project's reports endpoint, week over week. Timothy only sees the rough picture.</p></div>
+   <div class="seg" role="group" aria-label="Range"><button>4 weeks</button><button class="on">12 weeks</button><button>Year</button></div>
+  </div>
+
+  <div class="section">
+   <table class="tbl">
+    <thead><tr><th style="width:190px">Project</th><th>Active users</th><th></th><th>Paying</th><th>Revenue, month</th><th>Timothy's read</th></tr></thead>
+    <tbody>
+     <tr data-p="Lairner"><td><span style="display:inline-flex;gap:8px;align-items:center"><span class="mark">L</span>Lairner</span></td><td class="num">1,840<span class="delta up">+12 %</span></td><td><svg class="spark" viewBox="0 0 96 24"><polyline points="2,18 10,17 18,18 26,15 34,16 42,14 50,13 58,13 66,10 74,8 82,6 94,3"/></svg></td><td class="num">52<span class="delta up">+21</span></td><td class="num">412 €</td><td class="muted">Growing since the shorter onboarding</td></tr>
+     <tr data-p="BuyAllBricks"><td><span style="display:inline-flex;gap:8px;align-items:center"><span class="mark">B</span>BuyAllBricks</span></td><td class="num">6,210<span class="delta up">+4 %</span></td><td><svg class="spark" viewBox="0 0 96 24"><polyline points="2,14 10,13 18,15 26,12 34,14 42,13 50,12 58,13 66,11 74,12 82,10 94,10"/></svg></td><td class="num">—</td><td class="num">188 €</td><td class="muted">Same as last month, clicks up</td></tr>
+     <tr data-p="Olive oil"><td><span style="display:inline-flex;gap:8px;align-items:center"><span class="mark">O</span>Olive oil brand</span></td><td class="num">310<span class="delta">−3 %</span></td><td><svg class="spark" viewBox="0 0 96 24"><polyline points="2,10 10,12 18,9 26,13 34,11 42,12 50,14 58,11 66,12 74,13 82,12 94,13"/></svg></td><td class="num">23 orders</td><td class="num">874 €</td><td class="muted">Too few visitors to tell anything</td></tr>
+     <tr data-p="Tola"><td><span style="display:inline-flex;gap:8px;align-items:center"><span class="mark">T</span>Tola</span></td><td class="num">96<span class="delta">0 %</span></td><td><svg class="spark" viewBox="0 0 96 24"><polyline points="2,12 10,12 18,13 26,12 34,12 42,11 50,12 58,12 66,12 74,13 82,12 94,12"/></svg></td><td class="num">—</td><td class="num">—</td><td class="muted">No endpoint yet. Timothy proposed one.</td></tr>
+     <tr data-p="Coalla"><td><span style="display:inline-flex;gap:8px;align-items:center"><span class="mark">C</span>Coalla</span></td><td class="num">4<span class="delta">0 %</span></td><td><svg class="spark" viewBox="0 0 96 24"><polyline points="2,12 10,12 18,12 26,12 34,12 42,12 50,12 58,12 66,12 74,12 82,12 94,12"/></svg></td><td class="num">—</td><td class="num">—</td><td class="muted">Just the four of you</td></tr>
+    </tbody>
+   </table>
+  </div>
+
+  <div class="section" data-p="Lairner">
+   <div class="section-head"><div><h2>Lairner, paying users</h2><p class="section-desc">Dashed lines mark when something Timothy built was merged.</p></div><span class="meta">Oct 26 – Jan 17</span></div>
+   <div class="chart">
+    <svg viewBox="0 0 800 200" preserveAspectRatio="none" role="img" aria-label="Paying users rose from 31 to 52 over 12 weeks">
+     <g class="grid"><line x1="40" x2="790" y1="20" y2="20"/><line x1="40" x2="790" y1="70" y2="70"/><line x1="40" x2="790" y1="120" y2="120"/><line x1="40" x2="790" y1="170" y2="170"/></g>
+     <text x="0" y="24">55</text><text x="0" y="74">45</text><text x="0" y="124">35</text><text x="0" y="174">25</text>
+     <g class="mk"><line x1="376" x2="376" y1="14" y2="176"/><text x="382" y="30">Audio fix</text><line x1="578" x2="578" y1="14" y2="176"/><text x="584" y="30">Shorter onboarding</text></g>
+     <polyline class="line" points="40,140 107,130 175,135 242,120 309,125 376,115 444,105 511,110 578,90 645,75 713,60 780,35"/>
+    </svg>
+   </div>
+   <p class="read">"Paying users rose from 31 to 52. The rise starts the week the shorter onboarding shipped, but ad spend went up the same week, so I can't credit either yet. Two more weeks will tell."</p>
+  </div>
+ </div>
+</section>
+<!-- ============ ALLOWANCE ============ -->
+<section class="view" id="v-money" data-title="Allowance" data-crumbs="Over time|Allowance">
+ <div class="col">
+  <div class="title-row">
+   <div><h1>Allowance</h1><p class="lead">Each project gets a monthly budget on a bunq subaccount. Timothy may spend half of it on his own; anything above asks you in the freeze.</p></div>
+   <div style="text-align:right"><div class="big-n">61 €</div><div class="meta">left of 100 € in January</div></div>
+  </div>
+
+  <div class="section">
+   <table class="tbl">
+    <thead><tr><th style="width:200px">Project</th><th>Per month</th><th>Timothy alone</th><th>Spent</th><th>Pending</th><th></th></tr></thead>
+    <tbody>
+     <tr data-p="BuyAllBricks"><td><span style="display:inline-flex;gap:8px;align-items:center"><span class="mark">B</span>BuyAllBricks</span></td><td class="num">20 €</td><td class="num">50 %</td><td class="num">8 €</td><td class="num muted">—</td><td></td></tr>
+     <tr data-p="Olive oil"><td><span style="display:inline-flex;gap:8px;align-items:center"><span class="mark">O</span>Olive oil brand</span></td><td class="num">20 €</td><td class="num">50 %</td><td class="num">19 €</td><td class="num">12 € in freeze</td><td><button class="btn ghost sm" data-go="freeze">Review</button></td></tr>
+     <tr data-p="Lairner"><td><span style="display:inline-flex;gap:8px;align-items:center"><span class="mark">L</span>Lairner</span></td><td class="num">20 €</td><td class="num">50 %</td><td class="num">12 €</td><td class="num muted">—</td><td></td></tr>
+     <tr data-p="Tola"><td><span style="display:inline-flex;gap:8px;align-items:center"><span class="mark">T</span>Tola</span></td><td class="num">20 €</td><td class="num">0 %</td><td class="num">0 €</td><td class="num muted">—</td><td></td></tr>
+     <tr data-p="Coalla"><td><span style="display:inline-flex;gap:8px;align-items:center"><span class="mark">C</span>Coalla</span></td><td class="num">20 €</td><td class="num">50 %</td><td class="num">0 €</td><td class="num muted">—</td><td></td></tr>
+    </tbody>
+   </table>
+  </div>
+
+  <div class="section">
+   <div class="section-head"><h2>Spending</h2><span class="meta">bunq · Timothy ···· 4821</span></div>
+   <ul class="rows">
+    <li class="row" data-p="Olive oil"><span class="kind"><svg class="ic"><use href="#i-euro"/></svg></span><div class="main-t"><div class="t">Instagram ad, harvest video</div><div class="sub">Jan 12 · on his own, within 10 € · 1,900 views, 31 visits, 1 order</div></div><span class="proj"><span class="mark">O</span>Olive oil brand</span><span class="state">−9.00 €</span></li>
+    <li class="row" data-p="Lairner"><span class="kind"><svg class="ic"><use href="#i-euro"/></svg></span><div class="main-t"><div class="t">Voice-over for the App Store video</div><div class="sub">Jan 8 · approved in the freeze of Jan 3</div></div><span class="proj"><span class="mark">L</span>Lairner</span><span class="state">−12.00 €</span></li>
+    <li class="row" data-p="Olive oil"><span class="kind"><svg class="ic"><use href="#i-euro"/></svg></span><div class="main-t"><div class="t">Sample bottles for the tasting-set photos</div><div class="sub">Jan 5 · board voted 2 to 1, you approved</div></div><span class="proj"><span class="mark">O</span>Olive oil brand</span><span class="state">−10.00 €</span></li>
+    <li class="row" data-p="BuyAllBricks"><span class="kind"><svg class="ic"><use href="#i-euro"/></svg></span><div class="main-t"><div class="t">Price API, starter tier</div><div class="sub">Jan 2 · on his own, within 10 €</div></div><span class="proj"><span class="mark">B</span>BuyAllBricks</span><span class="state">−8.00 €</span></li>
+   </ul>
+  </div>
+ </div>
+</section>
+
+<!-- ============ SETTINGS ============ -->
+<section class="view" id="v-settings" data-title="Settings" data-crumbs="Settings|Rhythm">
+ <div class="col narrow">
+  <h1>Settings</h1>
+  <div class="tabs" role="tablist" id="stabs">
+   <button class="on" data-tab="rhythm">Rhythm</button>
+   <button data-tab="feedback">Feedback</button>
+   <button data-tab="voice">Voice</button>
+   <button data-tab="money">Money</button>
+  </div>
+
+  <div class="tabpanel on" id="t-rhythm">
+   <div class="section" style="margin-top:28px">
+    <h2>The freeze</h2><p class="section-desc">When Timothy stops and shows you the week.</p>
+    <div style="margin-top:10px">
+     <div class="kv"><div class="k">Freeze opens</div><div class="v"><button class="select">Sunday, 18:00<svg class="ic"><use href="#i-chevd"/></svg></button><span class="saved" role="status"></span></div></div>
+     <div class="kv"><div class="k">Loop<div class="d">How often there's a freeze</div></div><div class="v"><div class="seg"><button>Daily</button><button class="on">Weekly</button></div></div></div>
+     <div class="kv"><div class="k">If you don't show up<div class="d">After the window, untouched items go ahead</div></div><div class="v"><button class="select">Wait 24 hours, then go<svg class="ic"><use href="#i-chevd"/></svg></button></div></div>
+     <div class="kv"><div class="k">Default bar</div><div class="v"><button class="select">Small features<svg class="ic"><use href="#i-chevd"/></svg></button></div></div>
+    </div>
+   </div>
+   <div class="section">
+    <h2>Working hours</h2><p class="section-desc">When the laptop may be used for your projects.</p>
+    <div style="margin-top:10px">
+     <div class="kv"><div class="k">Works</div><div class="v"><div class="seg"><button class="on">Nights</button><button>In the background</button><button>Both</button></div></div></div>
+     <div class="kv"><div class="k">Night hours</div><div class="v"><button class="select">00:30 – 06:30<svg class="ic"><use href="#i-chevd"/></svg></button></div></div>
+     <div class="kv"><div class="k">Use only leftover windows<div class="d">Keeps your own usage untouched</div></div><div class="v"><div class="seg"><button class="on">On</button><button>Off</button></div></div></div>
+    </div>
+   </div>
+  </div>
+
+  <div class="tabpanel" id="t-feedback">
+   <div class="section" style="margin-top:28px">
+    <h2>How Timothy talks</h2><p class="section-desc">Honest by default. You choose how blunt.</p>
+    <div style="margin-top:10px">
+     <div class="kv"><div class="k">Tone</div><div class="v"><div class="seg"><button>Gentle</button><button class="on">Direct</button><button>Blunt</button></div></div></div>
+     <div class="kv"><div class="k">Business opinions<div class="d">"This wouldn't sell" and similar</div></div><div class="v"><div class="seg"><button class="on">On</button><button>Off</button></div></div></div>
+     <div class="kv"><div class="k">Notice quiet projects after</div><div class="v"><button class="select">14 days<svg class="ic"><use href="#i-chevd"/></svg></button></div></div>
+    </div>
+   </div>
+  </div>
+
+  <div class="tabpanel" id="t-voice">
+   <div class="section" style="margin-top:28px">
+    <h2>Talking</h2><p class="section-desc">Speak to Timothy the way you speak to Ye.</p>
+    <div style="margin-top:10px">
+     <div class="kv"><div class="k">Push to talk</div><div class="v"><button class="select">Hold Space<svg class="ic"><use href="#i-chevd"/></svg></button></div></div>
+     <div class="kv"><div class="k">Transcription</div><div class="v"><button class="select">On this Mac<svg class="ic"><use href="#i-chevd"/></svg></button></div></div>
+     <div class="kv"><div class="k">Timothy answers</div><div class="v"><div class="seg"><button class="on">In text</button><button>Out loud</button></div></div></div>
+    </div>
+   </div>
+  </div>
+
+  <div class="tabpanel" id="t-money">
+   <div class="section" style="margin-top:28px">
+    <h2>Allowance defaults</h2><p class="section-desc">For new projects. Each project can change its own.</p>
+    <div style="margin-top:10px">
+     <div class="kv"><div class="k">Per project, per month</div><div class="v"><button class="select">20 €<svg class="ic"><use href="#i-chevd"/></svg></button></div></div>
+     <div class="kv"><div class="k">Timothy may spend alone</div><div class="v"><button class="select">50 %, at most 10 € at once<svg class="ic"><use href="#i-chevd"/></svg></button></div></div>
+     <div class="kv"><div class="k">Account</div><div class="v"><span class="muted">bunq · Timothy ···· 4821</span></div></div>
+    </div>
+   </div>
+  </div>
+ </div>
+</section>
+  </div>
+</div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(() => {
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const ic = (id) => `<svg class="ic s14"><use href="#i-${id}"/></svg>`;
+  let filter = null;
+  let current = 'freeze';
+
+  const actions = {
+    freeze: `<button class="btn sec" id="postpone">${ic('cal')}Postpone to tomorrow</button><button class="btn primary" id="close-freeze">Close freeze</button>`,
+    now: `<button class="btn sec" data-toast="Timothy pauses until you resume.">${ic('pause')}Pause Timothy</button>`,
+    week: `<button class="btn sec" data-toast="Opens full screen, one slide per project.">${ic('play')}Play as slides</button>`,
+  };
+
+  function toast(text) {
+    const t = $('#toast');
+    t.textContent = text;
+    t.classList.add('on');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(() => t.classList.remove('on'), 2600);
+  }
+
+  function renderCrumbs(parts) {
+    const ol = $('#crumbs');
+    ol.innerHTML = parts.map((p, i) => {
+      const last = i === parts.length - 1;
+      const sep = i ? `<li class="sep" aria-hidden="true"><svg class="ic s14"><use href="#i-chev"/></svg></li>` : '';
+      return `${sep}<li class="${last ? 'cur' : 'up'}"${last ? ' aria-current="page"' : ''}>${p}</li>`;
+    }).join('');
+  }
+
+  function go(view, opts = {}) {
+    const el = $('#v-' + view);
+    if (!el) return;
+    current = view;
+    $$('.view').forEach((v) => v.classList.toggle('on', v === el));
+    $$('.side .item[data-go]').forEach((i) => {
+      const match = i.dataset.go === view && (view !== 'week' || i.dataset.week === (opts.week || 'Jan 4 – 10'));
+      i.classList.toggle('active', match);
+    });
+    let crumbs = el.dataset.crumbs.split('|');
+    if (view === 'week') {
+      const w = opts.week || 'Jan 4 – 10';
+      crumbs = ['Past weeks', w];
+      $('#week-title').textContent = 'Week of ' + w.replace(/ – .*/, '').replace('Jan', 'January').replace('Dec', 'December');
+      document.title = w + ' · Past weeks · Hey Timothy';
+    } else {
+      document.title = el.dataset.title + ' · Hey Timothy';
+    }
+    if (view === 'week') {
+      $$('#shareseg button').forEach((b, i) => b.classList.toggle('on', i === 0));
+      $$('#v-week .wk').forEach((w) => { w.style.display = ''; });
+    }
+    if (view === 'settings') crumbs = ['Settings', $('#stabs .on').textContent];
+    renderCrumbs(crumbs);
+    $('#actions').innerHTML = actions[view] || '';
+    $('#scroller').scrollTop = 0;
+    applyFilter();
+  }
+
+  function applyFilter(list) {
+    const allowed = list || (filter ? [filter] : null);
+    $$('#scroller [data-p]').forEach((el) => {
+      el.classList.toggle('hidden-by-filter', !!allowed && !allowed.includes(el.dataset.p));
+      el.style.display = el.classList.contains('hidden-by-filter') ? 'none' : '';
+    });
+    const chip = $('#fchip');
+    chip.classList.toggle('on', !!filter);
+    if (filter) {
+      const btn = $(`.item[data-filter="${filter}"]`);
+      $('#fchip-name').textContent = btn.querySelector('.lbl').textContent;
+      $('#fchip-mark').textContent = btn.querySelector('.mark').textContent;
+    }
+    $$('.item[data-filter]').forEach((b) => b.classList.toggle('filter-on', b.dataset.filter === filter));
+  }
+
+  function updateFreezeCount() {
+    const rows = $$('#planned .row');
+    const done = rows.filter((r) => /vetoed|deferred|edited|answered/.test(r.className)).length;
+    $('#fz-count').textContent = `${done} of ${rows.length} decided`;
+    $('#fz-bar').style.width = Math.round((done / rows.length) * 100) + '%';
+  }
+
+  const plainActs = `<button class="iconbtn" title="Edit" data-act="edit">${ic('pencil')}</button><button class="iconbtn" title="Defer to a later freeze" data-act="defer">${ic('clock')}</button><button class="iconbtn" title="Veto" data-act="veto">${ic('x')}</button>`;
+  const undoAct = `<button class="iconbtn" title="Undo" data-act="undo">${ic('history')}</button>`;
+
+  function setRow(row, state) {
+    row.classList.remove('vetoed', 'deferred', 'edited');
+    const acts = $('.acts', row);
+    const st = $('.state', row);
+    const t = $('.t', row);
+    t.contentEditable = 'false';
+    if (state === 'veto') { row.classList.add('vetoed'); st.textContent = 'Vetoed'; acts.innerHTML = undoAct; }
+    if (state === 'defer') { row.classList.add('deferred'); st.textContent = 'Deferred'; acts.innerHTML = undoAct; }
+    if (state === 'undo') { st.textContent = 'Goes ahead'; acts.innerHTML = plainActs; }
+    if (state === 'edit') {
+      row.classList.add('edited'); st.textContent = 'Edited'; acts.innerHTML = undoAct;
+      t.contentEditable = 'true'; t.focus();
+      const r = document.createRange(); r.selectNodeContents(t); r.collapse(false);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    }
+    updateFreezeCount();
+  }
+
+  document.addEventListener('click', (e) => {
+    const goBtn = e.target.closest('[data-go]');
+    if (goBtn) { go(goBtn.dataset.go, { week: goBtn.dataset.week }); return; }
+
+    const f = e.target.closest('[data-filter]');
+    if (f) { filter = filter === f.dataset.filter ? null : f.dataset.filter; applyFilter(); return; }
+    if (e.target.closest('#fchip')) { filter = null; applyFilter(); return; }
+
+    const act = e.target.closest('[data-act]');
+    if (act) { setRow(act.closest('.row'), act.dataset.act); return; }
+
+    const ans = e.target.closest('[data-answer]');
+    if (ans) {
+      const row = ans.closest('.row');
+      const yes = ans.dataset.answer === 'yes';
+      row.classList.remove('ask'); row.classList.add('answered');
+      if (!yes) row.classList.add('vetoed');
+      $('.state', row).textContent = yes ? 'Yes, go ahead' : 'No';
+      $('.acts', row).innerHTML = '';
+      updateFreezeCount();
+      return;
+    }
+
+    const segBtn = e.target.closest('.seg button');
+    if (segBtn) {
+      $$('button', segBtn.parentElement).forEach((b) => b.classList.toggle('on', b === segBtn));
+      if (segBtn.parentElement.id === 'shareseg') {
+        const list = segBtn.dataset.share ? segBtn.dataset.share.split(',') : null;
+        $$('#v-week .wk').forEach((w) => { w.style.display = !list || list.includes(w.dataset.p) ? '' : 'none'; });
+      }
+      return;
+    }
+
+    const tab = e.target.closest('#stabs button');
+    if (tab) {
+      $$('#stabs button').forEach((b) => b.classList.toggle('on', b === tab));
+      $$('.tabpanel').forEach((p) => p.classList.toggle('on', p.id === 't-' + tab.dataset.tab));
+      renderCrumbs(['Settings', tab.textContent]);
+      return;
+    }
+
+    if (e.target.closest('#postpone')) { toast('Freeze moved to Monday, 18:00. Timothy keeps waiting.'); return; }
+    if (e.target.closest('#close-freeze')) {
+      toast('Freeze closed. Timothy starts tonight at 00:30.');
+      $('.presence .state').innerHTML = `${ic('moon')}Resting until 00:30`;
+      $('.item[data-go="freeze"] .due').textContent = 'Done';
+      $('.item[data-go="freeze"] .due').style.background = 'var(--muted)';
+      return;
+    }
+
+    const t = e.target.closest('[data-toast]');
+    if (t) toast(t.dataset.toast);
+  });
+
+  // Hold to talk: the button, or Space anywhere outside a text field
+  const mic = $('#mic');
+  const startRec = () => { mic.classList.add('rec'); $('#mic-l').textContent = 'Listening'; };
+  const stopRec = () => {
+    if (!mic.classList.contains('rec')) return;
+    mic.classList.remove('rec'); $('#mic-l').textContent = 'Hold to talk';
+    toast('Transcribed. Timothy is thinking.');
+  };
+  mic.addEventListener('pointerdown', startRec);
+  mic.addEventListener('pointerup', stopRec);
+  mic.addEventListener('pointerleave', stopRec);
+
+  const typing = (el) => el.isContentEditable || /INPUT|TEXTAREA/.test(el.tagName);
+  document.addEventListener('keydown', (e) => {
+    if (typing(e.target) || e.metaKey || e.ctrlKey) return;
+    if (e.code === 'Space' && !e.repeat && !e.target.closest('button, a, [role="button"]')) {
+      e.preventDefault();
+      if (current !== 'talk') go('talk');
+      startRec();
+    }
+    const keys = { '1': 'now', '2': 'freeze', '3': 'raised', '4': 'talk' };
+    if (keys[e.key]) go(keys[e.key]);
+  });
+  document.addEventListener('keyup', (e) => { if (e.code === 'Space') stopRec(); });
+
+  go('freeze');
+  updateFreezeCount();
+})();
+</script>
+</body>
+</html>

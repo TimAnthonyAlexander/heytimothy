@@ -1,0 +1,191 @@
+import { useState, type ElementType } from 'react'
+import { Box, Button, Typography } from '@mui/material'
+import { ChevronRight, MessageCircle, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
+import { NavLink, Outlet, useMatches } from 'react-router'
+import { useEngineHealth } from './engine'
+import { TalkPanel } from './Talk'
+import { itemSx } from './ui/item'
+
+const SIDEBAR_WIDTH = 240
+// The frame's band above the page: the breadcrumb and the page's actions sit on it
+const HEADER_HEIGHT = 48
+// The frame's slim edges right of and below the page
+const EDGE = 8
+// Room for the window's buttons (titleBarStyle "Overlay" in tauri.conf.json)
+const TITLE_BAR = 44
+
+const TALK_OPEN_KEY = 'heytimothy-talk-open'
+
+function storedTalkOpen(): boolean {
+  try {
+    return window.localStorage.getItem(TALK_OPEN_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export type RouteHandle = { title: string }
+
+type NavItem = { to: string; label: string; icon: ElementType }
+
+const TOP: NavItem[] = [
+  { to: '/freeze', label: 'Weekly freeze', icon: Snowflake },
+  { to: '/presentation', label: 'Presentation', icon: Presentation },
+]
+
+const TIMOTHY: NavItem[] = [
+  { to: '/money', label: 'Money', icon: Wallet },
+  { to: '/settings', label: 'Settings', icon: Settings },
+]
+
+function NavList({ items }: { items: NavItem[] }) {
+  return (
+    <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+      {items.map(({ to, label, icon: Icon }) => (
+        <li key={to}>
+          <Box component={NavLink} to={to} sx={itemSx}>
+            <Icon size={16} aria-hidden />
+            <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {label}
+            </Box>
+          </Box>
+        </li>
+      ))}
+    </Box>
+  )
+}
+
+function GroupLabel({ children }: { children: string }) {
+  return (
+    <Typography variant="body2" color="textSecondary" sx={{ px: 1, pt: 2.5, pb: 0.5 }}>
+      {children}
+    </Typography>
+  )
+}
+
+function EngineStatus() {
+  const { health, error } = useEngineHealth()
+  const [text, ok] = error
+    ? [error, false]
+    : !health
+      ? ['Starting…', true]
+      : health.dario.ok
+        ? [`Ready · dario ${health.dario.version ?? ''}`.trim(), true]
+        : [`dario ${health.dario.detail ?? 'not running'}`, false]
+  return (
+    <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1, minHeight: 30 }}>
+      <Box aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, bgcolor: ok ? (health ? 'success.main' : 'text.disabled') : 'primary.main' }} />
+      <Typography variant="body2" color="textSecondary" noWrap title={text}>
+        {text}
+      </Typography>
+    </Box>
+  )
+}
+
+function Sidebar() {
+  return (
+    <Box component="nav" aria-label="Main" sx={{ height: '100%', display: 'flex', flexDirection: 'column', px: 1.25, pb: 1.25 }}>
+      <Box data-tauri-drag-region sx={{ height: TITLE_BAR, flexShrink: 0 }} />
+      <NavList items={TOP} />
+
+      <GroupLabel>Projects</GroupLabel>
+      <Typography color="textSecondary" sx={{ px: 1, minHeight: 30, display: 'flex', alignItems: 'center' }}>
+        No projects yet
+      </Typography>
+
+      <GroupLabel>Timothy</GroupLabel>
+      <NavList items={TIMOTHY} />
+
+      <Box sx={{ flex: 1 }} />
+
+      <GroupLabel>Past weeks</GroupLabel>
+      <Typography variant="body2" color="textSecondary" sx={{ px: 1, pb: 1.5 }}>
+        No past weeks yet
+      </Typography>
+
+      <Box sx={{ borderTop: '1px solid var(--ui-hairline)', pt: 1 }}>
+        <EngineStatus />
+      </Box>
+    </Box>
+  )
+}
+
+function Crumbs() {
+  const titles = useMatches()
+    .map((m) => (m.handle as RouteHandle | undefined)?.title)
+    .filter((t): t is string => !!t)
+  return (
+    <Box component="ol" aria-label="Breadcrumb" sx={{ display: 'flex', alignItems: 'center', gap: 0.75, listStyle: 'none', m: 0, p: 0, minWidth: 0 }}>
+      {titles.map((title, i) => (
+        <Box component="li" key={title} sx={{ display: 'flex', alignItems: 'center', gap: 0.75, minWidth: 0 }}>
+          {i > 0 && <ChevronRight size={14} aria-hidden />}
+          <Typography noWrap aria-current={i === titles.length - 1 ? 'page' : undefined} sx={{ fontWeight: i === titles.length - 1 ? 550 : 400 }}>
+            {title}
+          </Typography>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+/**
+ * The frame: the sidebar's color wraps the page on its other three edges (the header band
+ * on top, slim edges right and below), and the page sits in it as one rounded panel, like
+ * Tola. Talk to Timothy opens as a second panel beside it.
+ */
+export function Shell() {
+  const [talkOpen, setTalkOpenState] = useState(storedTalkOpen)
+  const setTalkOpen = (open: boolean) => {
+    setTalkOpenState(open)
+    try {
+      if (open) window.localStorage.setItem(TALK_OPEN_KEY, '1')
+      else window.localStorage.removeItem(TALK_OPEN_KEY)
+    } catch {
+      // Blocked storage: the panel is just closed next time
+    }
+  }
+
+  return (
+    <Box sx={{ height: '100vh', display: 'flex', bgcolor: 'var(--ui-sidebar)', overflow: 'hidden' }}>
+      <Box sx={{ width: SIDEBAR_WIDTH, flexShrink: 0 }}>
+        <Sidebar />
+      </Box>
+
+      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        <Box
+          component="header"
+          data-tauri-drag-region
+          sx={{ height: HEADER_HEIGHT, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 2, pl: 1.5, pr: `${EDGE}px` }}
+        >
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Crumbs />
+          </Box>
+          {!talkOpen && (
+            <Button variant="text" color="inherit" size="small" startIcon={<MessageCircle size={14} />} onClick={() => setTalkOpen(true)}>
+              Talk to Timothy
+            </Button>
+          )}
+        </Box>
+
+        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', gap: `${EDGE}px`, pr: `${EDGE}px`, pb: `${EDGE}px` }}>
+          <Box
+            component="main"
+            sx={{
+              flex: 1,
+              minWidth: 0,
+              overflowY: 'auto',
+              display: 'flex',
+              flexDirection: 'column',
+              bgcolor: 'background.default',
+              border: '1px solid var(--ui-hairline)',
+              borderRadius: '12px',
+            }}
+          >
+            <Outlet />
+          </Box>
+          {talkOpen && <TalkPanel onClose={() => setTalkOpen(false)} />}
+        </Box>
+      </Box>
+    </Box>
+  )
+}

@@ -1,0 +1,17 @@
+{
+  "name": "heytimothy-engine",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "HEYTIMOTHY_PORT=4777 HEYTIMOTHY_TOKEN=dev bun --watch src/main.ts",
+    "start": "bun src/main.ts",
+    "build": "bun scripts/build.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.9.3"
+  }
+}

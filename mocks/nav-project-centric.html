@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BuyAllBricks · Hey Timothy</title>
+<style>
+:root{
+  --bg:#fff; --sidebar:#F7F7F5; --hairline:#EAEAE6; --hover:#F0F0ED; --selected:#E8E8E4;
+  --fill:#F3F3F0; --text:#1B1B19; --text2:#66665F; --avatar:#E4E4DF; --accent:#B8481A;
+  --accent-soft:#FBEFE8; --good:#2F7A4F; --shadow:0 8px 28px rgba(20,20,15,.10),0 0 0 1px rgba(20,20,15,.06);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",system-ui,"Helvetica Neue",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#DADAD5}
+body{font:13px/1.5 var(--font);color:var(--text);-webkit-font-smoothing:antialiased;display:flex;align-items:center;justify-content:center;min-height:100vh}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg.i{width:16px;height:16px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+svg.i.s14{width:14px;height:14px}
+svg.i.s20{width:20px;height:20px}
+
+/* window */
+.win{width:min(1280px,100vw);height:min(800px,100vh);background:var(--bg);border-radius:12px;overflow:hidden;display:flex;box-shadow:0 30px 80px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.08)}
+
+/* sidebar */
+.side{width:240px;flex-shrink:0;background:var(--sidebar);border-right:1px solid var(--hairline);display:flex;flex-direction:column;padding:0 10px 10px}
+.lights{display:flex;gap:8px;height:44px;align-items:center;padding-left:6px}
+.lights span{width:12px;height:12px;border-radius:50%;background:#D5D5D0}
+.brand{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 8px;border-radius:10px;font-weight:600}
+.brand .mark{background:var(--text);color:#fff}
+.mark{width:20px;height:20px;border-radius:5px;background:var(--avatar);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;flex-shrink:0}
+.mark.lg{width:32px;height:32px;border-radius:8px;font-size:15px}
+.nav{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.item{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:6px 8px;border-radius:10px;text-align:left;color:var(--text2)}
+.item .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.item:hover{background:var(--hover)}
+.item.on{background:var(--selected)}
+.item.on .lbl{font-weight:550}
+.item .hint{font-size:12px;color:var(--text2);font-variant-numeric:tabular-nums}
+.item .hint.due{color:var(--accent);font-weight:550}
+.group{display:flex;align-items:center;justify-content:space-between;padding:20px 8px 4px;color:var(--text2);font-size:12px}
+.ghost{width:24px;height:24px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;color:var(--text2)}
+.ghost:hover{background:var(--hover);color:var(--text)}
+.sub{font-size:12px;color:var(--text2)}
+.me{margin-top:auto;border-top:1px solid var(--hairline);padding-top:8px}
+.av{width:22px;height:22px;border-radius:50%;background:var(--avatar);display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;color:var(--text);flex-shrink:0;border:2px solid var(--bg)}
+.av::before{content:attr(data-i)}
+.avs{display:inline-flex}.avs .av+.av{margin-left:-6px}
+.side .av{border-color:var(--sidebar)}
+
+/* main */
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{height:48px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 20px;border-bottom:1px solid var(--hairline)}
+.crumbs{display:flex;align-items:center;gap:6px;color:var(--text2);flex:1;min-width:0}
+.crumbs b{font-weight:550;color:var(--text)}
+.scroll{flex:1;overflow:auto}
+.body{max-width:960px;margin:0 auto;padding:32px 40px 64px}
+.body.narrow{max-width:680px}
+h1{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:0}
+h2{font-size:14px;font-weight:600;margin:0}
+p{margin:0}
+.muted{color:var(--text2)}
+.meta{font-size:12px;color:var(--text2)}
+.view{display:none}.view.on{display:block}
+
+/* buttons */
+.btn{height:32px;padding:0 12px;border-radius:8px;display:inline-flex;align-items:center;gap:6px;font-weight:500;white-space:nowrap}
+.btn.sm{height:28px;padding:0 10px;font-size:12px}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.primary:hover{background:#A33F16}
+.btn.soft{background:var(--fill)}
+.btn.soft:hover{background:var(--selected)}
+
+/* tabs */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--hairline);margin-top:20px}
+.tab{padding:8px 10px;color:var(--text2);border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;gap:6px;align-items:center}
+.tab:hover{color:var(--text)}
+.tab.on{color:var(--text);border-color:var(--text);font-weight:550}
+.tab .n{font-size:12px;color:var(--text2);font-weight:400}
+
+/* rows & sections */
+.sec{margin-top:36px}
+.sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--hairline)}
+.row:first-of-type{border-top:1px solid var(--hairline)}
+.row .t{flex:1;min-width:0}
+.row .t .meta{margin-top:1px}
+.kind{width:28px;height:28px;border-radius:8px;background:var(--fill);display:inline-flex;align-items:center;justify-content:center;color:var(--text2);flex-shrink:0}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;background:var(--fill);font-size:12px;color:var(--text2);white-space:nowrap}
+.chip.alert{background:var(--accent-soft);color:var(--accent);font-weight:550}
+.row-actions{display:flex;gap:2px;opacity:0}
+.row:hover .row-actions,.row:focus-within .row-actions{opacity:1}
+.select{height:28px;padding:0 8px;border-radius:6px;background:var(--fill);display:inline-flex;align-items:center;gap:6px;font-size:12px}
+.select:hover{background:var(--selected)}
+</style>
+<style>
+.kids{margin:2px 0 6px}
+.item.child{padding-left:36px;min-height:30px}
+.phead{display:flex;align-items:center;gap:14px}
+.phead .t{flex:1;min-width:0}
+.take{display:flex;gap:12px;margin-top:28px;padding:16px 0;border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline)}
+.take .q{font-size:14px;line-height:1.55;max-width:640px}
+.take .who{width:28px;height:28px;border-radius:50%;background:var(--text);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;flex-shrink:0}
+.link{color:var(--text2);display:inline-flex;align-items:center;gap:4px;font-size:12px}
+.link:hover{color:var(--text)}
+.built{display:grid;grid-template-columns:320px 1fr;gap:24px;align-items:start}
+.video{position:relative;aspect-ratio:16/10;border-radius:10px;overflow:hidden;background:linear-gradient(180deg,#EEEDE8,#E3E2DC)}
+.video .fake{position:absolute;inset:14px 18px 34px;background:#fff;border-radius:6px;box-shadow:0 1px 2px rgba(0,0,0,.06);padding:10px}
+.video .fake i{display:block;height:6px;border-radius:3px;background:#ECECE8;margin-bottom:6px}
+.video .fake b{display:inline-block;height:14px;width:64px;border-radius:4px;background:#F1D9CC;margin-top:4px}
+.video .playb{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:44px;height:44px;border-radius:50%;background:rgba(27,27,25,.78);color:#fff;display:flex;align-items:center;justify-content:center}
+.video .playb svg{fill:#fff;stroke:none;margin-left:2px}
+.video .dur{position:absolute;right:10px;bottom:8px;font-size:11px;color:var(--text2);font-variant-numeric:tabular-nums}
+.video.lg{aspect-ratio:16/9}
+.kv{display:grid;grid-template-columns:120px 1fr;row-gap:8px;margin-top:12px}
+.kv dt{color:var(--text2);display:flex;gap:8px;align-items:center}.kv dd{margin:0}
+.pulse{display:grid;grid-template-columns:repeat(3,1fr);gap:0;border-top:1px solid var(--hairline)}
+.pulse>div{padding:14px 16px 12px 0}
+.pulse>div+div{padding-left:16px;border-left:1px solid var(--hairline)}
+.pulse .v{font-size:20px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.pulse .d{font-size:12px;color:var(--text2);margin-left:6px}
+.pulse svg{color:var(--text2);margin-top:6px;display:block}
+.seg{display:inline-flex;background:var(--fill);border-radius:8px;padding:2px;gap:2px}
+.seg button{height:24px;padding:0 9px;border-radius:6px;font-size:12px;color:var(--text2);display:inline-flex;align-items:center;gap:4px}
+.seg button:hover{color:var(--text)}
+.seg button[aria-pressed="true"]{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 1px rgba(0,0,0,.04);font-weight:550}
+.row[data-d="veto"] .t>div:first-child{text-decoration:line-through;color:var(--text2)}
+.row[data-d="defer"] .t>div:first-child{color:var(--text2)}
+.barrow{display:flex;align-items:center;gap:10px;margin-top:20px}
+.urgent{display:flex;align-items:center;gap:12px;margin-top:24px;padding:12px 14px;border-radius:10px;background:var(--accent-soft);color:var(--text)}
+.urgent>svg{color:var(--accent)}
+.urgent .t{flex:1;min-width:0}
+.fz{display:grid;grid-template-columns:210px minmax(0,1fr);gap:44px;margin-top:32px}
+.fz .phead .mark.lg{width:28px;height:28px;font-size:13px}
+h2.ph{font-size:16px}
+.add{display:flex;align-items:center;gap:10px;padding:11px 8px;color:var(--text2);border-bottom:1px solid var(--hairline);cursor:text}
+.add:hover{background:var(--fill)}
+kbd{font:inherit;font-size:11px;padding:1px 5px;border-radius:4px;background:var(--fill);border:1px solid var(--hairline)}
+table.h{width:100%;border-collapse:collapse;margin-top:8px}
+table.h th{font-weight:400;color:var(--text2);font-size:12px;text-align:left;padding:6px 0;border-bottom:1px solid var(--hairline)}
+table.h td{padding:10px 0;border-bottom:1px solid var(--hairline);font-variant-numeric:tabular-nums}
+table.h .r{text-align:right}
+table.h td .mark{vertical-align:-5px}
+.bar{display:block;height:4px;border-radius:2px;background:var(--fill);width:160px}
+.bar i{display:block;height:100%;border-radius:2px;background:var(--text2)}
+.srow{display:grid;grid-template-columns:220px 1fr;gap:16px;align-items:center;padding:12px 0;border-bottom:1px solid var(--hairline)}
+.srow .l .meta{margin-top:1px}
+.srow .c{display:flex;justify-content:flex-end;align-items:center;gap:8px}
+.ssec{margin-top:32px}.ssec h2+p{margin:2px 0 8px}
+.toggle{width:32px;height:18px;border-radius:9px;background:var(--selected);position:relative}
+.toggle::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.2);transition:left .15s}
+.toggle[aria-checked="true"]{background:var(--text)}
+.toggle[aria-checked="true"]::after{left:16px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="snow" viewBox="0 0 24 24"><path d="M2 12h20M12 2v20m8-6-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/></symbol>
+<symbol id="pres" viewBox="0 0 24 24"><path d="M2 3h20M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3m4 18 5-5 5 5"/></symbol>
+<symbol id="wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+<symbol id="gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+<symbol id="chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+<symbol id="branch" viewBox="0 0 24 24"><path d="M6 3v12"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></symbol>
+<symbol id="chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/></symbol>
+<symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M6 3l14 9-14 9V3z"/></symbol>
+<symbol id="wrench" viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+<symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+<symbol id="pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+<symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></symbol>
+<symbol id="bulb" viewBox="0 0 24 24"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5M9 18h6M10 22h4"/></symbol>
+<symbol id="scale" viewBox="0 0 24 24"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1ZM2 16l3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1ZM7 21h10M12 3v18M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></symbol>
+<symbol id="ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3"/></symbol>
+<symbol id="send" viewBox="0 0 24 24"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></symbol>
+<symbol id="alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/></symbol>
+<symbol id="euro" viewBox="0 0 24 24"><path d="M4 10h12M4 14h9M19 6a7.7 7.7 0 0 0-5.2-2A7.9 7.9 0 0 0 6 12c0 4.4 3.5 8 7.8 8 2 0 3.8-.8 5.2-2"/></symbol>
+<symbol id="msg" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-7-7 7 7-7 7"/></symbol>
+<symbol id="updown" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></symbol>
+</svg>
+<div class="win">
+  <aside class="side" aria-label="Navigation">
+    <div class="lights" aria-hidden="true"><span></span><span></span><span></span></div>
+    <div class="brand"><span class="mark">T</span><span style="flex:1">Hey Timothy</span>
+      <button class="ghost" aria-label="Search (⌘K)" title="Search  ⌘K"><svg class="i s14"><use href="#search"/></svg></button></div>
+    <ul class="nav" style="margin-top:10px">
+      <li><button class="item" data-go="freeze"><svg class="i"><use href="#snow"/></svg><span class="lbl">Weekly freeze</span><span class="hint due">14</span></button></li>
+      <li><button class="item" data-go="show"><svg class="i"><use href="#pres"/></svg><span class="lbl">Presentation</span><span class="hint">Wk 51</span></button></li>
+    </ul>
+    <div class="group"><span>Projects</span><button class="ghost" aria-label="Add project" title="Add project"><svg class="i s14"><use href="#plus"/></svg></button></div>
+    <ul class="nav" id="projNav"></ul>
+    <div class="group"><span>Timothy</span></div>
+    <ul class="nav">
+      <li><button class="item" data-go="money"><svg class="i"><use href="#wallet"/></svg><span class="lbl">Money</span><span class="hint">€84 left</span></button></li>
+      <li><button class="item" data-go="settings"><svg class="i"><use href="#gear"/></svg><span class="lbl">Settings</span></button></li>
+    </ul>
+    <div class="me">
+      <button class="item"><span class="av" data-i="TA" style="width:24px;height:24px"></span><span class="lbl">Tim Alexander</span><span class="hint">Nights on</span></button>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="top"><nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav><div id="topActions" style="display:flex;gap:6px"></div></header>
+    <main class="scroll" id="scroll">
+      <section class="view" id="v-project"><!-- VIEW:project (rendered by JS) --></section>
+      <section class="view" id="v-freeze"><!-- VIEW:freeze --></section>
+      <section class="view" id="v-show"><div class="body">
+  <h1>Week 51 presentation</h1>
+  <p class="muted" style="margin-top:2px">What Timothy suggested across your projects, what you approved and what came of it. About 6 minutes.</p>
+  <div class="pulse" style="grid-template-columns:repeat(4,1fr);margin-top:24px">
+    <div><div class="meta">Suggested</div><span class="v">17</span></div>
+    <div><div class="meta">You approved</div><span class="v">11</span><span class="d">2 vetoed, 4 deferred</span></div>
+    <div><div class="meta">Built</div><span class="v">2</span><span class="d">on branches</span></div>
+    <div><div class="meta">Spent</div><span class="v">€15.60</span><span class="d">of €50 free</span></div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-h"><div class="phead" style="gap:10px"><span class="mark">B</span><h2>BuyAllBricks</h2><span class="avs"><span class="av" data-i="MK" title="Moritz"></span></span></div>
+      <button class="btn soft sm"><svg class="i s14"><use href="#send"/></svg>Share with Moritz</button></div>
+    <div class="built" style="grid-template-columns:280px 1fr">
+      <div class="video" role="img" aria-label="Video: Price alerts on the set page"><div class="fake"><i style="width:40%"></i><i style="width:75%"></i><i style="width:60%"></i><b></b></div><span class="playb"><svg class="i s14"><use href="#play"/></svg></span><span class="dur">0:48</span></div>
+      <div>
+        <div class="row" style="border-top:1px solid var(--hairline)"><span class="kind"><svg class="i"><use href="#branch"/></svg></span><div class="t"><div>Price alerts on the set page</div><div class="meta">Built on a branch. Waiting for your merge in this freeze.</div></div><span class="chip">Built</span></div>
+        <div class="row"><span class="kind"><svg class="i"><use href="#chart"/></svg></span><div class="t"><div>Faster set search, merged in week 50</div><div class="meta">Wishlist adds up 31%. Enough data to say it worked.</div></div><span class="chip">Result</span></div>
+        <div class="row"><span class="kind"><svg class="i"><use href="#wrench"/></svg></span><div class="t"><div>3 small fixes shipped</div><div class="meta">Approved last freeze, all merged by you on Monday.</div></div><span class="chip">Done</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-h"><div class="phead" style="gap:10px"><span class="mark">O</span><h2>Olive oil brand</h2><span class="avs"><span class="av" data-i="MK" title="Moritz"></span><span class="av" data-i="LB" title="Lena"></span></span></div>
+      <button class="btn soft sm"><svg class="i s14"><use href="#send"/></svg>Share with Moritz and Lena</button></div>
+    <div class="built" style="grid-template-columns:280px 1fr">
+      <div class="video" role="img" aria-label="Screenshots: story section"><div class="fake" style="background:#FBFAF6"><i style="width:55%"></i><i style="width:85%"></i><i style="width:70%"></i><i style="width:40%"></i></div><span class="dur">3 screenshots</span></div>
+      <div>
+        <div class="row" style="border-top:1px solid var(--hairline)"><span class="kind"><svg class="i"><use href="#bulb"/></svg></span><div class="t"><div>Story section on the product page</div><div class="meta">Drafted. Orders flat for 3 weeks, Timothy thinks the page is the reason.</div></div><span class="chip">Proposed</span></div>
+        <div class="row"><span class="kind"><svg class="i"><use href="#ban"/></svg></span><div class="t"><div>Discount banner for December</div><div class="meta">You vetoed it: “we don’t do discounts”. Timothy noted it.</div></div><span class="chip">Vetoed</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-h"><h2>Other projects</h2></div>
+    <div class="row" style="border-top:1px solid var(--hairline)"><span class="mark">L</span><div class="t"><div>Lairner</div><div class="meta">You worked in it all week, so Timothy only took notes. 5 ideas for the freeze.</div></div><button class="btn soft sm"><svg class="i s14"><use href="#send"/></svg>Share with Jonas and Sara</button></div>
+    <div class="row"><span class="mark">T</span><div class="t"><div>Tola</div><div class="meta">Six quiet weeks. One fix proposed to get it moving again.</div></div><span class="meta">Solo</span></div>
+    <div class="row"><span class="mark">C</span><div class="t"><div>Coalla</div><div class="meta">Landing page promises 3 things the app doesn’t do.</div></div><button class="btn soft sm"><svg class="i s14"><use href="#send"/></svg>Share with 3 friends</button></div>
+  </div>
+</div></section>
+      <section class="view" id="v-money"><div class="body">
+  <h1>Money</h1>
+  <p class="muted" style="margin-top:2px">Each project gets a monthly allowance in the bunq subaccount “Timothy”. Only the harness touches that account, never a model.</p>
+  <div class="pulse" style="grid-template-columns:repeat(4,1fr);margin-top:24px">
+    <div><div class="meta">Balance</div><span class="v">€84.40</span></div>
+    <div><div class="meta">December allowance</div><span class="v">€100</span><span class="d">5 × €20</span></div>
+    <div><div class="meta">Spent</div><span class="v">€15.60</span><span class="d">2 decisions</span></div>
+    <div><div class="meta">Waiting for your yes</div><span class="v">€10</span><span class="d">1 request</span></div>
+  </div>
+  <div class="sec">
+    <div class="sec-h"><h2>Per project</h2><span class="meta">Timothy may decide on up to half by itself, through a small board</span></div>
+    <table class="h"><thead><tr><th>Project</th><th>Allowance</th><th>Spent</th><th style="width:220px">Free half used</th><th class="r">Left</th></tr></thead><tbody>
+      <tr><td><span class="mark" style="margin-right:8px">B</span>BuyAllBricks</td><td>€20</td><td>€6.40</td><td><span class="bar"><i style="width:64%"></i></span></td><td class="r">€13.60</td></tr>
+      <tr><td><span class="mark" style="margin-right:8px">O</span>Olive oil brand</td><td>€20</td><td>€0</td><td><span class="bar"><i style="width:0"></i></span></td><td class="r">€20.00</td></tr>
+      <tr><td><span class="mark" style="margin-right:8px">L</span>Lairner</td><td>€20</td><td>€9.20</td><td><span class="bar"><i style="width:92%"></i></span></td><td class="r">€10.80</td></tr>
+      <tr><td><span class="mark" style="margin-right:8px">T</span>Tola</td><td>€20</td><td>€0</td><td><span class="bar"><i style="width:0"></i></span></td><td class="r">€20.00</td></tr>
+      <tr><td><span class="mark" style="margin-right:8px">C</span>Coalla</td><td>€20</td><td>€0</td><td><span class="bar"><i style="width:0"></i></span></td><td class="r">€20.00</td></tr>
+    </tbody></table>
+  </div>
+  <div class="sec">
+    <div class="sec-h"><h2>Activity</h2></div>
+    <div class="row" style="border-top:1px solid var(--hairline)"><span class="kind"><svg class="i"><use href="#euro"/></svg></span><div class="t"><div>Instagram ads for one week · Olive oil brand</div><div class="meta">Board 2 of 3 in favour. Comes up in the freeze.</div></div><span class="chip alert">Needs your yes</span><span style="width:64px;text-align:right">€10.00</span></div>
+    <div class="row"><span class="kind"><svg class="i"><use href="#euro"/></svg></span><div class="t"><div>App Store search ads test · Lairner</div><div class="meta">Dec 14 · Board 3 of 3 · brought 4 trials, too few to judge</div></div><span class="chip">Spent</span><span style="width:64px;text-align:right">€9.20</span></div>
+    <div class="row"><span class="kind"><svg class="i"><use href="#euro"/></svg></span><div class="t"><div>Price data API, one month · BuyAllBricks</div><div class="meta">Dec 9 · single advisor, small and reversible</div></div><span class="chip">Spent</span><span style="width:64px;text-align:right">€6.40</span></div>
+  </div>
+</div></section>
+      <section class="view" id="v-settings"><div class="body narrow">
+  <h1>Settings</h1>
+  <div class="tabs" role="tablist"><button class="tab on" role="tab" aria-selected="true">General</button><button class="tab" role="tab">Projects</button><button class="tab" role="tab">People</button><button class="tab" role="tab">Connections</button></div>
+  <p class="meta" style="margin-top:12px" role="status">Every setting has a default. Changes save on their own.</p>
+
+  <div class="ssec"><h2>Rhythm</h2><p class="muted">When Timothy may work and when it asks you.</p>
+    <div class="srow"><div class="l">Working hours<div class="meta">The laptop stays open</div></div><div class="c"><div class="seg"><button aria-pressed="true">Nights</button><button aria-pressed="false">In the background</button><button aria-pressed="false">Both</button></div></div></div>
+    <div class="srow"><div class="l">Usage windows<div class="meta">Your subscription through dario</div></div><div class="c"><button class="select">Use leftover capacity first<svg class="i s14"><use href="#down"/></svg></button></div></div>
+    <div class="srow"><div class="l">Freeze<div class="meta">Nothing new starts during it</div></div><div class="c"><button class="select">Weekly, Fri 20:00 to Sun 20:00<svg class="i s14"><use href="#down"/></svg></button></div></div>
+    <div class="srow"><div class="l">When you don’t answer</div><div class="c"><button class="select">Silence counts as yes, except money<svg class="i s14"><use href="#down"/></svg></button></div></div>
+    <div class="srow"><div class="l">Default bar</div><div class="c"><button class="select">Anything, as long as nothing breaks<svg class="i s14"><use href="#down"/></svg></button></div></div>
+  </div>
+
+  <div class="ssec"><h2>Building</h2><p class="muted">Timothy builds in its own branch inside your one running setup.</p>
+    <div class="srow"><div class="l">Uncommitted changes</div><div class="c"><button class="select">Skip that project<svg class="i s14"><use href="#down"/></svg></button></div></div>
+    <div class="srow"><div class="l">Projects you’re working in<div class="meta">Recent commits or open editor</div></div><div class="c"><button class="select">Watch only, don’t build<svg class="i s14"><use href="#down"/></svg></button></div></div>
+    <div class="srow"><div class="l">Merging to main</div><div class="c"><span class="meta">Always you. This can’t be changed.</span></div></div>
+  </div>
+
+  <div class="ssec"><h2>Feedback</h2><p class="muted">How Timothy talks to you and your friends.</p>
+    <div class="srow"><div class="l">Tone</div><div class="c"><div class="seg"><button aria-pressed="false">Gentle</button><button aria-pressed="true">Honest</button><button aria-pressed="false">Blunt</button></div></div></div>
+    <div class="srow"><div class="l">Business opinions<div class="meta">Pricing, “would this sell?”</div></div><div class="c"><button class="toggle" role="switch" aria-checked="true" aria-label="Business opinions"></button></div></div>
+    <div class="srow"><div class="l">Voice</div><div class="c"><button class="select">Hold Space to talk<svg class="i s14"><use href="#down"/></svg></button></div></div>
+  </div>
+
+  <div class="ssec"><h2>Money</h2><p class="muted">Defaults for new projects. Each project can override them.</p>
+    <div class="srow"><div class="l">Monthly allowance</div><div class="c"><button class="select">€20 per project<svg class="i s14"><use href="#down"/></svg></button></div></div>
+    <div class="srow"><div class="l">Timothy decides alone<div class="meta">Through a small board</div></div><div class="c"><button class="select">Up to 50%<svg class="i s14"><use href="#down"/></svg></button></div></div>
+    <div class="srow"><div class="l">Account</div><div class="c"><span>bunq · Timothy</span><span class="meta">NL•• 4021</span></div></div>
+  </div>
+</div></section>
+    </main>
+  </div>
+</div>
+<script>
+/* ---------- sample data (fake) ---------- */
+const K = {fix:['wrench','Fix'], feat:['bulb','Feature'], dec:['scale','Decision'], money:['euro','Money']};
+const P = [
+ {id:'bab', name:'BuyAllBricks', l:'B', people:[['MK','Moritz']], bar:'Anything, as long as nothing breaks',
+  idle:'You last touched it 19 days ago', users:'1,240 users', mood:'Up',
+  take:'Search got faster last week and people noticed: 31% more sets added to wishlists. The price alerts still feel hidden. I built a cleaner version on a branch, have a look.',
+  q:[['feat','Price alerts on the set page','Moved from settings to the set page, one tap. Built, see video.','M','Built'],
+     ['fix','Wishlist count off by one after removing a set','Reported by 2 users in the log.','XS','Fix'],
+     ['dec','Drop the 2.99 €/month plan, keep one-time 9 €','Subscriptions for a lookup tool sell badly. Board: 3 of 4 agree.','—','Board'],
+     ['feat','Retired-set badge with last known price','Dreamt Tuesday night. Mock only.','S','Dream']],
+  dreams:[['Compare prices across 4 shops in one table','Researched 2 APIs, one has a free tier.','Kept'],
+          ['Weekly “sets you missed” email','Would need real email sending. Parked until you decide on mail.','Parked'],
+          ['LEGO Ideas tracker','Small audience, not worth it now.','Dropped']],
+  built:{t:'Price alerts on the set page', br:'timothy/price-alerts', len:'0:48', d:'Built Thu night, 41 min, 6 files', tests:'All 112 tests pass'},
+  m:[['Weekly users','1,240','+8%',[52,55,54,58,61,63,67]],['Premium','86','+5',[60,62,63,63,66,70,74]],['Wishlist adds','3,410','+31%',[30,32,31,35,38,47,61]]],
+  money:[20,50,6.40]},
+ {id:'olive', name:'Olive oil brand', l:'O', people:[['MK','Moritz'],['LB','Lena']], bar:'Only minor bug fixes',
+  idle:'Lena edited it 2 days ago', users:'38 orders', mood:'Flat',
+  take:'Orders are flat for the third week. Not a bug, I checked checkout end to end. The shop page reads like a spec sheet, I drafted a story version.',
+  q:[['feat','Story section on the product page','Harvest photos, the family, one paragraph. Draft ready.','S','Dream'],
+     ['money','Try 10 € on Instagram ads for one week','From the allowance. Needs your yes, money always does.','—','Board'],
+     ['fix','Shipping cost shows 0 € for Austria','Found while testing as a buyer from Vienna.','XS','Fix']],
+  dreams:[['Gift box for Christmas','Too late for this year. Kept for September.','Kept'],['Subscription: one bottle per month','Lena liked a similar idea in October.','Kept']],
+  built:{t:'Story section on the product page', br:'timothy/story-section', len:'0:32', d:'Built Wed night, 22 min', tests:'Screenshots in 3 sizes'},
+  m:[['Orders','38','±0',[40,39,41,37,38,38,38]],['Visitors','612','−4%',[50,52,49,51,48,47,46]],['Returning','21%','+1',[20,20,21,20,21,21,21]]],
+  money:[20,50,0]},
+ {id:'lairner', name:'Lairner', l:'L', people:[['JW','Jonas'],['SR','Sara']], bar:'Anything, as long as nothing breaks',
+  idle:'You worked on it today', users:'4,980 users', mood:'Up',
+  take:'You are in Lairner right now, so I only watched and wrote things down. Five ideas wait for the freeze, none urgent.',
+  q:[['feat','Streak repair once a month','Users who lose a streak churn twice as often.','S','Dream'],
+     ['fix','Audio cuts off on iOS 18 lock screen','Seen in 3 crash reports.','S','Fix'],
+     ['feat','Spanish course: unit 4 review','Content gap, 9% stop at unit 4.','M','Dream'],
+     ['dec','Raise yearly plan from 39 € to 49 €','Conversion is strong, price is low for the market.','—','Board'],
+     ['fix','Typo in the German onboarding','“Lernziehl”.','XS','Fix']],
+  dreams:[['Speaking practice with voice','Promising, needs a cost check first.','Kept']],
+  built:null,
+  m:[['Weekly users','4,980','+3%',[60,61,62,62,64,65,67]],['Premium','412','+19',[55,57,58,60,62,64,66]],['Day-7 retention','34%','+2',[30,31,31,32,33,33,34]]],
+  money:[20,50,9.20]},
+ {id:'tola', name:'Tola', l:'T', people:[], bar:'Only bug fixes',
+  idle:'Untouched for 6 weeks', users:'212 users', mood:'Down',
+  take:'Nothing happened for six weeks. Users still come back daily, so it is worth one small thing. I would start with the slow sync.',
+  q:[['fix','Sync takes 9 seconds on large inboxes','Measured on a copy of my own test data.','S','Fix']],
+  dreams:[['Daily digest view','Matches how most users open it: once, in the morning.','Kept']],
+  built:null,
+  m:[['Weekly users','212','−6%',[70,68,66,64,62,60,58]],['Paying','19','±0',[50,50,50,50,50,50,50]],['Sync time','9.1 s','+2.3 s',[40,44,48,52,55,60,66]]],
+  money:[20,50,0]},
+ {id:'coalla', name:'Coalla', l:'C', people:[['AN','Anna'],['FB','Felix'],['KS','Kai']], bar:'Anything, as long as nothing breaks',
+  idle:'Felix pushed 4 days ago', users:'Pre-launch', mood:'—',
+  take:'Not launched yet, so no numbers. The landing page promises three things the app does not do. I listed them.',
+  q:[['dec','Cut “team analytics” from the landing page','Not built and not planned.','—','Board']],
+  dreams:[['Waitlist with referral spots','Cheap to try before launch.','Kept']],
+  built:null,
+  m:[['Waitlist','146','+22',[20,26,31,38,44,52,60]]],
+  money:[20,50,0]}
+];
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const ic = (id, c='') => `<svg class="i ${c}" aria-hidden="true"><use href="#${id}"/></svg>`;
+const avs = ppl => ppl.length ? `<span class="avs">${ppl.map(p=>`<span class="av" data-i="${p[0]}" title="${p[1]}"></span>`).join('')}</span>` : '<span class="meta">Solo</span>';
+const who = ppl => ppl.length ? 'With ' + ppl.map(p=>p[1]).join(', ').replace(/, ([^,]*)$/,' and $1') : 'Just you';
+const byId = id => P.find(p=>p.id===id);
+const SUB = [['overview','Overview','grid'],['next','Next week','snow'],['dreams','Dreams','moon'],['built','Built','branch'],['reports','Reports','chart']];
+const spark = (v, w=120, h=32) => {
+  const mx=Math.max(...v), mn=Math.min(...v), r=(mx-mn)||1;
+  const pts=v.map((y,i)=>`${(i*(w/(v.length-1))).toFixed(1)},${(h-3-((y-mn)/r)*(h-6)).toFixed(1)}`).join(' ');
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+};
+
+/* ---------- sidebar ---------- */
+function renderSide(r){
+  $('#projNav').innerHTML = P.map(p => {
+    const open = r.view==='project' && r.id===p.id;
+    let h = `<li><button class="item${open && r.sub==='overview'?' on':''}" data-href="#/p/${p.id}/overview">
+      <span class="mark">${p.l}</span><span class="lbl">${p.name}</span><span class="hint">${p.q.length}</span></button>`;
+    if (open) h += `<ul class="nav kids">` + SUB.slice(1).map(([k,l,i]) =>
+      `<li><button class="item child${r.sub===k?' on':''}" data-href="#/p/${p.id}/${k}">${ic(i)}<span class="lbl">${l}</span>${k==='next'?`<span class="hint">${p.q.length}</span>`:''}</button></li>`).join('') + `</ul>`;
+    return h + '</li>';
+  }).join('');
+  document.querySelectorAll('[data-go]').forEach(b => b.classList.toggle('on', b.dataset.go===r.view));
+}
+
+/* ---------- routing ---------- */
+function parse(){
+  const s = location.hash.replace(/^#\/?/,'').split('/');
+  if (s[0]==='p' && byId(s[1])) return {view:'project', id:s[1], sub:SUB.some(x=>x[0]===s[2])?s[2]:'overview'};
+  if (['freeze','show','money','settings'].includes(s[0])) return {view:s[0], id:s[1]};
+  return {view:'project', id:'bab', sub:'overview'};
+}
+function crumbs(list){ $('#crumbs').innerHTML = list.map((c,i)=> i===list.length-1 ? `<b>${c}</b>` : `<span>${c}</span>${ic('chev','s14')}`).join(''); }
+function actions(html){ $('#topActions').innerHTML = html; }
+const TALK = `<button class="btn soft sm" title="Hold Space to talk">${ic('mic','s14')}Talk to Timothy</button>`;
+
+function route(){
+  const r = parse();
+  renderSide(r);
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('on'));
+  const v = $('#v-' + r.view); v.classList.add('on');
+  const T = {freeze:'Weekly freeze', show:'Presentation', money:'Money', settings:'Settings'};
+  if (r.view==='project'){
+    const p = byId(r.id), sl = SUB.find(x=>x[0]===r.sub)[1];
+    renderProject(p, r.sub);
+    crumbs(r.sub==='overview' ? ['Projects', p.name] : ['Projects', p.name, sl]);
+    actions(TALK);
+    document.title = (r.sub==='overview'?'':sl+' · ') + p.name + ' · Hey Timothy';
+  } else {
+    crumbs([T[r.view]]);
+    document.title = T[r.view] + ' · Hey Timothy';
+    if (r.view==='freeze'){ renderFreeze(r.id || 'bab');
+      actions(`<button class="btn soft sm" data-act="postpone">${ic('clock','s14')}Postpone to tomorrow</button><button class="btn primary sm">Close freeze now</button>`); }
+    else if (r.view==='show') actions(`<button class="btn soft sm">${ic('play','s14')}Play all</button><button class="btn primary sm">${ic('send','s14')}Share with groups</button>`);
+    else actions('');
+  }
+  $('#scroll').scrollTop = 0;
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-href]'); if (a){ location.hash = a.dataset.href; return; }
+  const g = e.target.closest('[data-go]'); if (g){ location.hash = '#/' + g.dataset.go; return; }
+  const s = e.target.closest('.seg button'); if (s){ s.parentNode.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed', b===s)); s.closest('.row')?.setAttribute('data-d', s.dataset.d); return; }
+  const tg = e.target.closest('.toggle'); if (tg){ tg.setAttribute('aria-checked', tg.getAttribute('aria-checked')!=='true'); return; }
+  const pp = e.target.closest('[data-act="postpone"]'); if (pp){ pp.innerHTML = ic('check','s14') + 'Moved to Monday 20:00'; }
+});
+window.addEventListener('hashchange', route);
+/* ---------- shared pieces ---------- */
+const video = (b, lg) => `<div class="video${lg?' lg':''}" role="img" aria-label="Video: ${b.t}">
+  <div class="fake"><i style="width:40%"></i><i style="width:75%"></i><i style="width:60%"></i><b></b></div>
+  <span class="playb">${ic('play','s14')}</span><span class="dur">${b.len}</span></div>`;
+const seg = d => `<div class="seg" role="group" aria-label="Decision">
+  <button data-d="go" aria-pressed="${d==='go'}">Go</button><button data-d="defer" aria-pressed="${d==='defer'}">Defer</button><button data-d="veto" aria-pressed="${d==='veto'}">Veto</button></div>`;
+const qrow = (x, d='go') => `<div class="row" data-d="${d}"><span class="kind" title="${K[x[0]][1]}">${ic(K[x[0]][0])}</span>
+  <div class="t"><div>${x[1]}</div><div class="meta">${x[2]}</div></div>
+  <span class="chip">${x[4]}</span>${x[3]!=='—'?`<span class="chip">${x[3]}</span>`:''}
+  <div class="row-actions"><button class="ghost" aria-label="Edit" title="Edit">${ic('pencil','s14')}</button></div>${seg(d)}</div>`;
+const head = (p, title, sentence, tag='h1') => `<div class="phead"><span class="mark lg">${p.l}</span><div class="t"><${tag} class="ph">${title}</${tag}>
+  <p class="muted" style="margin-top:2px">${sentence}</p></div>${avs(p.people)}</div>`;
+
+const hist = (m, i) => { const v=m[3], b=parseFloat(m[1].replace(/[^\d.]/g,'')), n=b*v[6-i]/v[6];
+  return m[1].includes('%') ? Math.round(n)+'%' : m[1].includes(' s') ? n.toFixed(1)+' s' : Math.round(n).toLocaleString('en'); };
+
+/* ---------- project pages ---------- */
+function renderProject(p, sub){
+  const el = $('#v-project'); let h = '';
+  if (sub==='overview'){
+    h += head(p, p.name, `${who(p.people)} · ${p.users} · ${p.idle}`);
+    h += `<div class="take"><span class="who" aria-hidden="true">T</span><div><p class="q">${p.take}</p>
+      <p class="meta" style="margin-top:6px">Timothy, Thursday after the night run</p></div></div>`;
+    if (p.built) h += `<div class="sec"><div class="sec-h"><h2>Built this week</h2><button class="link" data-href="#/p/${p.id}/built">Open ${ic('chev','s14')}</button></div>
+      <div class="built">${video(p.built)}<div><div style="font-size:14px;font-weight:550">${p.built.t}</div>
+      <p class="muted" style="margin-top:4px">On its own branch. Nothing is merged until you say so in the freeze.</p>
+      <dl class="kv"><dt>${ic('branch','s14')}Branch</dt><dd>${p.built.br}</dd><dt>${ic('clock','s14')}Run</dt><dd>${p.built.d}</dd><dt>${ic('check','s14')}Checks</dt><dd>${p.built.tests}</dd></dl></div></div></div>`;
+    h += `<div class="sec"><div class="sec-h"><h2>Waiting for the freeze <span class="meta" style="font-weight:400">${p.q.length}</span></h2>
+      <button class="link" data-href="#/p/${p.id}/next">See all ${ic('chev','s14')}</button></div>${p.q.slice(0,3).map(x=>qrow(x)).join('')}</div>`;
+    h += `<div class="sec"><div class="sec-h"><h2>Pulse</h2><button class="link" data-href="#/p/${p.id}/reports">Reports ${ic('chev','s14')}</button></div>
+      <div class="pulse">${p.m.map(m=>`<div><div class="meta">${m[0]}</div><div><span class="v">${m[1]}</span><span class="d">${m[2]} vs last week</span></div>${spark(m[3],180,30)}</div>`).join('')}</div></div>`;
+    h += `<div class="sec"><div class="sec-h"><h2>Dreaming</h2><button class="link" data-href="#/p/${p.id}/dreams">All dreams ${ic('chev','s14')}</button></div>
+      ${p.dreams.slice(0,2).map(d=>`<div class="row"><span class="kind">${ic('moon')}</span><div class="t"><div>${d[0]}</div><div class="meta">${d[1]}</div></div><span class="chip">${d[2]}</span></div>`).join('')}</div>`;
+  }
+  else if (sub==='next'){
+    h += head(p, 'Next week', `${p.q.length} things wait for Sunday’s freeze. This is ${p.name}’s part of it; decide now or then.`);
+    h += `<div class="barrow"><span class="muted">Bar for ${p.name}</span><button class="select">${p.bar}${ic('down','s14')}</button>
+      <span class="meta" style="margin-left:auto">Anything you leave on Go counts as yes when the freeze closes.</span></div>`;
+    h += `<div class="sec" style="margin-top:20px">${p.q.map((x,i)=>qrow(x, i===3?'defer':'go')).join('')}</div>`;
+    h += `<p class="meta" style="margin-top:14px">Deferred items come back next week. Vetoed items are gone and Timothy remembers why.</p>`;
+  }
+  else if (sub==='dreams'){
+    h += head(p, 'Dreams', 'Brainstorms, research and small experiments. Timothy keeps what looks useful and proposes it in a freeze.');
+    h += `<div class="tabs" role="tablist"><button class="tab on" role="tab" aria-selected="true">Kept <span class="n">${p.dreams.filter(d=>d[2]==='Kept').length}</span></button>
+      <button class="tab" role="tab">Parked</button><button class="tab" role="tab">Dropped</button></div>`;
+    h += `<div style="margin-top:4px">${p.dreams.map(d=>`<div class="row"><span class="kind">${ic('moon')}</span><div class="t"><div>${d[0]}</div><div class="meta">${d[1]}</div></div><span class="chip">${d[2]}</span>
+      <div class="row-actions"><button class="btn soft sm">Propose for next week</button></div></div>`).join('')}</div>`;
+    h += `<p class="meta" style="margin-top:14px">Dreams run on leftover subscription time, mostly between 01:00 and 06:00.</p>`;
+  }
+  else if (sub==='built'){
+    h += head(p, 'Built', 'Features Timothy built on their own branch. You decide what gets merged.');
+    if (p.built){
+      h += `<div class="sec" style="margin-top:28px">${video(p.built, true)}
+        <div style="display:flex;align-items:center;gap:12px;margin-top:16px"><div style="flex:1"><div style="font-size:14px;font-weight:550">${p.built.t}</div>
+        <div class="meta">${p.built.br} · ${p.built.d} · ${p.built.tests}</div></div>
+        <button class="btn soft">Try it locally</button><button class="btn primary">Merge into main</button></div></div>`;
+    } else h += `<div class="sec"><p class="muted">Nothing built this week. ${p.id==='lairner'?'You were working in Lairner, so Timothy stayed out of the code.':'Nothing passed the bar yet.'}</p></div>`;
+    if (p.id==='bab') h += `<div class="sec"><h2>Earlier</h2><table class="h"><thead><tr><th>Feature</th><th>Week</th><th>Outcome</th></tr></thead><tbody>
+      <tr><td>Faster set search</td><td>Wk 50</td><td>Merged · wishlist adds +31%</td></tr>
+      <tr><td>Dark mode for the app</td><td>Wk 48</td><td>Vetoed · “not now”</td></tr>
+      <tr><td>Share wishlist as link</td><td>Wk 46</td><td>Merged · no measurable change</td></tr></tbody></table></div>`;
+  }
+  else if (sub==='reports'){
+    h += head(p, 'Reports', 'From the reports endpoint, compared week over week. Timothy only sees the rough picture.');
+    h += `<div class="take"><span class="who" aria-hidden="true">T</span><div><p class="q">${p.mood==='Down'?'Usage is sliding slowly. Not dramatic, but six weeks of it is a direction.':p.mood==='Up'?'Clearly up since the search change. With these numbers that is more than noise.':'No real change. Too few data points to call anything.'}</p>
+      <p class="meta" style="margin-top:6px">What the models get: “${p.mood==='Up'?'more users than last month':p.mood==='Down'?'fewer users than last month':'same as last month'}”</p></div></div>`;
+    h += `<div class="sec">${p.m.map(m=>`<div class="row" style="padding:16px 0"><div class="t"><div class="meta">${m[0]}</div><div><span style="font-size:20px;font-weight:600">${m[1]}</span><span class="meta" style="margin-left:8px">${m[2]} vs last week</span></div></div>
+      <span style="color:var(--text2)">${spark(m[3],360,44)}</span></div>`).join('')}</div>`;
+    h += `<div class="sec"><div class="sec-h"><h2>History</h2><button class="select">Last 7 weeks${ic('down','s14')}</button></div>
+      <table class="h"><thead><tr><th>Week</th><th>${p.m[0][0]}</th><th>Shipped</th><th class="r">Significant</th></tr></thead><tbody>
+      ${['51','50','49','48'].map((w,i)=>`<tr><td>Wk ${w}</td><td>${hist(p.m[0],i)}</td><td>${(p.id==='bab'?['Price alerts (branch)','Faster set search','—','Dark mode vetoed']:['—','—','—','—'])[i]}</td><td class="r">${p.id==='bab'&&i===1?'Yes':'No'}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  el.innerHTML = `<div class="body">${h}</div>`;
+}
+/* ---------- weekly freeze: a walk through the projects ---------- */
+const DONE = {olive:true};
+function renderFreeze(id){
+  const p = byId(id) || P[0], i = P.indexOf(p), nx = P[i+1];
+  const steps = P.map(x => `<li><button class="item${x===p?' on':''}" data-href="#/freeze/${x.id}">
+    <span class="mark">${x.l}</span><span class="lbl">${x.name}</span>
+    ${DONE[x.id] ? `<span class="hint" title="Reviewed">${ic('check','s14')}</span>` : `<span class="hint">${x.q.length}</span>`}</button></li>`).join('');
+  $('#v-freeze').innerHTML = `<div class="body" style="max-width:1040px">
+   <div style="display:flex;align-items:flex-end;gap:16px"><div style="flex:1"><h1>Week 52 freeze</h1>
+     <p class="muted" style="margin-top:2px">Nothing new starts until Sunday 20:00. Change, defer or veto anything planned for next week. Silence counts as yes, money never does.</p></div>
+     <div style="text-align:right"><div style="font-size:20px;font-weight:600;font-variant-numeric:tabular-nums">1 d 4 h</div><div class="meta">left in this freeze</div></div></div>
+
+   <div class="urgent">${ic('alert')}<div class="t"><div><b style="font-weight:550">This-week urgent</b> · Olive oil brand: 2 orders paid but not confirmed</div>
+     <div class="meta">Stripe webhook fails since Tuesday. Timothy wants to fix it now instead of waiting for the freeze.</div></div>
+     <button class="btn soft sm">Not now</button><button class="btn soft sm" style="background:#fff">Fix it this week</button></div>
+
+   <div class="fz">
+    <nav aria-label="Projects in this freeze"><div class="meta" style="padding:0 8px 6px">5 projects · 14 items</div><ul class="nav">${steps}</ul>
+      <div class="meta" style="padding:16px 8px 0;line-height:1.5">Default bar<br><button class="select" style="margin-top:6px">Anything, if nothing breaks${ic('down','s14')}</button></div></nav>
+    <div>
+      ${head(p, p.name, `${who(p.people)} · ${p.idle}`, 'h2')}
+      <div class="barrow"><span class="muted">Bar for next week</span><button class="select">${p.bar}${ic('down','s14')}</button>
+        <span class="meta" style="margin-left:auto">${p.q.length} proposed by Timothy</span></div>
+      <div style="margin-top:16px">${p.q.map(x=>qrow(x, DONE[p.id] && x[0]==='money' ? 'veto' : 'go')).join('')}</div>
+      <div class="add">${ic('plus','s14')}<span>Add something for next week, or hold <kbd>Space</kbd> and say it</span></div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:28px">
+        <span class="meta" style="flex:1">${p.people.length ? `${p.people.map(x=>x[1]).join(' and ')} will see this part in their presentation.` : 'Solo project. Only you see this.'}</span>
+        ${nx ? `<button class="btn soft" data-href="#/freeze/${nx.id}">Next: ${nx.name}${ic('arrow','s14')}</button>` : `<button class="btn soft" data-href="#/show">See what you approved${ic('arrow','s14')}</button>`}
+      </div>
+    </div>
+   </div></div>`;
+}
+route();
+</script>
+</body>
+</html>
