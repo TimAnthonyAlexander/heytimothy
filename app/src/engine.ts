@@ -124,12 +124,18 @@ export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: Dre
 
 export type WorkKind = 'work' | 'dream'
 
+export type ProjectFacts = { id: number; name: string; dreamable: boolean; lastWorkAt: string | null; lastChangeAt: string | null }
+
 export type Now = {
   doing:
     | { kind: 'idle' }
     | { kind: 'freeze'; closesAt: string }
-    | { kind: 'building'; project: string; title: string; since: string; branch: string }
-    | { kind: 'dreaming'; projects: string[] }
+    | { kind: 'building'; projectId: number; project: string; title: string; since: string; branch: string }
+    | { kind: 'dreaming'; projectIds: number[]; projects: string[]; since: string }
+  // What the running build or dream is doing, newest first
+  trail: { id: number; at: string; text: string }[]
+  // Every project; the ones he can dream about first, in the order he would
+  projects: ProjectFacts[]
   session: { kind: WorkKind; stopping: boolean } | null
   nextFreezeAt: string | null
   queue: { proposal: Proposal; project: string; blocked: string | null }[]
@@ -182,7 +188,7 @@ export const engine = {
   rework: (proposalId: number, feedback: string) =>
     request<{ proposal: Proposal }>(`/proposals/${proposalId}/rework`, { method: 'POST', body: JSON.stringify({ feedback }) }).then((r) => r.proposal),
   now: () => request<Now>('/now'),
-  startWork: (kind: WorkKind) => request<Now>('/now/start', { method: 'POST', body: JSON.stringify({ kind }) }),
+  startWork: (kind: WorkKind, projectId?: number) => request<Now>('/now/start', { method: 'POST', body: JSON.stringify({ kind, projectId }) }),
   stopWork: () => request<Now>('/now/stop', post),
   retryBuild: (buildId: number) => request<Now>(`/builds/${buildId}/retry`, post),
 }

@@ -174,9 +174,10 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
 
     if (pathname === "/now" && m === "GET") return json(req, 200, await deps.work.now());
     if (m === "POST" && pathname === "/now/start") {
-        const { kind } = await readBody(req);
+        const { kind, projectId } = await readBody(req);
         if (kind !== "work" && kind !== "dream") throw new BadRequest("kind_invalid");
-        await deps.work.start(kind);
+        if (projectId !== undefined && typeof projectId !== "number") throw new BadRequest("project_id_invalid");
+        await deps.work.start(kind, projectId);
         return json(req, 200, await deps.work.now());
     }
     if (m === "POST" && pathname === "/now/stop") {

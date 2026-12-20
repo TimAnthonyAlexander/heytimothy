@@ -4,6 +4,7 @@
 import { currentBranch, gitOk, isClean, lastActivity, repoRoot, slug } from "./git.ts";
 import type { SettingsService } from "./settings.ts";
 import type { Build, BuiltBranch, Project, Proposal, Store } from "./store.ts";
+import { endTrail, pushStep, stepFor, trailKey } from "./trail.ts";
 import type { YeOutcome, YeRunner } from "./ye.ts";
 
 export class BuildError extends Error {
@@ -104,6 +105,8 @@ export class BuildService {
         const { model, effort } = settings.models.implementor;
         const build = this.store.startBuild({ proposalId, projectId: project.id, branch, model });
         const started = performance.now();
+        const trail = trailKey("build", build.id);
+        const roots = [...project.codeFolders, ...project.docFolders];
         this.current = this.runYe({
             cwd: project.codeFolders[0]!,
             prompt: buildPrompt(project, proposal, branch, settings.build.instructions),
@@ -111,6 +114,7 @@ export class BuildService {
             effort,
             darioBaseUrl: settings.dario.baseUrl,
             timeoutMs: settings.build.maxMinutes * 60_000,
+            onTool: (name, args) => pushStep(trail, stepFor(name, args, roots)),
         })
             .catch((e: Error): YeOutcome => ({ ok: false, result: "", error: e.message, turns: 0, inputTokens: 0, outputTokens: 0 }))
             .then(async (out) => {
@@ -139,6 +143,7 @@ export class BuildService {
                 });
             })
             .finally(() => {
+                endTrail(trail);
                 this.current = null;
             });
         return build;

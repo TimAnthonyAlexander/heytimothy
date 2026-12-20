@@ -2,6 +2,7 @@ import { dreamerPrompt, dreamerRole } from "./roles/dreamer.ts";
 import { runRole } from "./roles/runner.ts";
 import type { SettingsService } from "./settings.ts";
 import type { DreamRun, Store } from "./store.ts";
+import { endTrail, pushStep, stepFor, trailKey } from "./trail.ts";
 
 export class DreamError extends Error {
     constructor(
@@ -25,9 +26,12 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
     const earlierTitles = deps.store.proposals(projectId).map((p) => p.title);
     // The project's own settings win over the central ones
     const settings = deps.config.effective(projectId);
+    const trail = trailKey("dream", run.id);
+    const roots = [...project.codeFolders, ...project.docFolders];
     const work = runRole(dreamerRole(settings.models.dreamer), dreamerPrompt({ project, earlierTitles }), project, {
         baseUrl: settings.dario.baseUrl,
         store: deps.store,
+        onTool: (name, input) => pushStep(trail, stepFor(name, input, roots)),
     })
         .then((out) =>
             deps.store.finishDreamRun(run.id, {
@@ -41,7 +45,10 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
             }),
         )
         .catch((e: Error) => deps.store.finishDreamRun(run.id, { ok: false, error: e.message, turns: 0, inputTokens: 0, outputTokens: 0, proposals: [] }))
-        .finally(() => running.delete(projectId));
+        .finally(() => {
+            endTrail(trail);
+            running.delete(projectId);
+        });
     running.set(projectId, work);
     return run;
 }

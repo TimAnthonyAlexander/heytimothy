@@ -124,6 +124,39 @@ describe("start working", () => {
         expect((await deps.work.now()).queue.map((q) => q.proposal.title)).toEqual(["Two", "Comments"]);
     });
 
+    test("while Ye builds, its steps show on the Now page, newest first; they're gone when it's done", async () => {
+        let release = () => {};
+        const deps = testDeps({}, "t", (job) => {
+            job.onTool?.("Read", { path: `${job.cwd}/app.ts` });
+            job.onTool?.("Bash", { command: "bun test" });
+            return new Promise((r) => (release = () => void branchCommitReturn(job.cwd, "timothy/1").then(() => r(done))));
+        });
+        const { proposals } = addProject(deps, "Shop", [await makeRepo()], [idea("One")]);
+        goAt(deps, proposals[0]!, "2026-12-01T10:00:00Z");
+
+        await deps.work.start("work");
+        await until(() => deps.store.runningBuild() !== null);
+        const running = await deps.work.now();
+        expect(running.trail.map((s) => s.text)).toEqual(["Running bun test", "Reading app.ts"]);
+        release();
+        await deps.work.settled();
+        expect((await deps.work.now()).trail).toEqual([]);
+    });
+
+    test("knows every project: when it last changed and when he last worked on it, the dreamable ones first", async () => {
+        const deps = testDeps();
+        deps.store.createProject({ name: "Alpha", codeFolders: [], docFolders: [], people: [] });
+        addProject(deps, "Shop", [await makeRepo()], []);
+        const now = await deps.work.now();
+        expect(now.projects.map((p) => [p.name, p.dreamable])).toEqual([
+            ["Shop", true],
+            ["Alpha", false],
+        ]);
+        expect(now.projects[0]!.lastWorkAt).not.toBeNull();
+        expect(Date.now() - new Date(now.projects[0]!.lastChangeAt!).getTime()).toBeLessThan(60_000);
+        expect(now.projects[1]).toMatchObject({ lastWorkAt: null, lastChangeAt: null });
+    });
+
     test("a freeze that opens mid-session ends it after the current build; nothing starts during a freeze", async () => {
         const { ye, jobs, release } = gatedYe();
         const deps = testDeps({}, "t", ye);
@@ -185,6 +218,18 @@ describe("start dreaming", () => {
 
         expect(deps.store.proposals(fresh.id).map((p) => p.title)).toEqual(["First idea"]);
         expect(deps.store.proposals(old.project.id).map((p) => p.title)).toEqual(["Second idea"]);
+    });
+
+    test("or only about the one project you name", async () => {
+        const deps = testDeps({ dario: { baseUrl: dario.url }, models: { dreamer: { model: "claude-haiku-5-5", effort: "low" } } });
+        const one = deps.store.createProject({ name: "One", codeFolders: [folder()], docFolders: [], people: [] });
+        const other = deps.store.createProject({ name: "Other", codeFolders: [folder()], docFolders: [], people: [] });
+        dario.play([submit("Only idea")]);
+        expect((await call(deps, "/now/start", { kind: "dream", projectId: other.id })).status).toBe(200);
+        await deps.work.settled();
+        expect(deps.store.proposals(other.id).map((p) => p.title)).toEqual(["Only idea"]);
+        expect(deps.store.dreamRuns(one.id)).toEqual([]);
+        expect((await call(deps, "/now/start", { kind: "dream", projectId: 999 })).status).toBe(409);
     });
 
     test("with nothing to work on, the button says why", async () => {

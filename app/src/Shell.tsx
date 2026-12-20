@@ -4,8 +4,7 @@ import { Activity, ChevronRight, MessageCircle, Plus, Presentation, Settings, Sn
 import { NavLink, Outlet, useMatches } from 'react-router'
 import { CreateProject } from './CreateProject'
 import { useEngineHealth } from './engine'
-import { useNow } from './now'
-import { nowLine } from './NowPage'
+import { isWorking, statusLine, useNow } from './now'
 import { useProjects } from './projects'
 import { TalkPanel } from './Talk'
 import { itemSx } from './ui/item'
@@ -74,7 +73,6 @@ function GroupLabel({ children }: { children: string }) {
 function NowStatus() {
   const { health, error } = useEngineHealth()
   const { now } = useNow()
-  const busy = now !== undefined && now.doing.kind !== 'idle'
   const [text, dot] = error
     ? [error, 'primary.main']
     : !health
@@ -82,7 +80,7 @@ function NowStatus() {
       : !health.dario.ok
         ? [`dario ${health.dario.detail ?? 'not running'}`, 'primary.main']
         : now
-          ? [nowLine(now).title, busy ? 'success.main' : 'text.disabled']
+          ? [statusLine(now), isWorking(now) ? 'success.main' : 'text.disabled']
           : ['Ready', 'text.disabled']
   return (
     <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1, minHeight: 30 }}>

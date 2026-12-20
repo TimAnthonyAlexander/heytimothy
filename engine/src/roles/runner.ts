@@ -57,6 +57,8 @@ export interface RunDeps {
     readonly store: Store;
     readonly signal?: AbortSignal;
     readonly stallMs?: number;
+    // Each tool the role calls, before it runs
+    readonly onTool?: (name: string, input: Record<string, unknown>) => void;
 }
 
 const lastTurnNote = (finish: string) => `This is your last turn. Call ${finish} now with what you have; no other tool will run.`;
@@ -132,6 +134,7 @@ export async function runRole<Ctx, Result>(role: Role<Ctx, Result>, prompt: stri
                 results.push({ type: "tool_result", tool_use_id: call.id, content: why, is_error: true });
                 continue;
             }
+            deps.onTool?.(call.name, input);
             try {
                 results.push({ type: "tool_result", tool_use_id: call.id, content: await tool.run(input, ctx) });
             } catch (e) {

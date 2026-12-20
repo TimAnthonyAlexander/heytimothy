@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Now · Orbit · Hey Timothy mock</title>
+<style>
+:root{
+  --frame:#f4f4f6; --panel:#fff; --hairline:rgba(0,0,0,.07); --selected:rgba(0,0,0,.065);
+  --ink:#1d1d1f; --ink2:#6e6e73; --ink3:#a1a1a6; --fill:#f2f2f5; --fill2:#e7e7ec;
+  --blue:#2350b8; --blue-soft:#e9eefb;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",system-ui,sans-serif;
+  --out:cubic-bezier(.22,1,.36,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#d9dbe0;font:13px/1.5 var(--font);color:var(--ink);-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;min-height:100vh}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+.win{width:min(1280px,100vw);height:min(800px,calc(100vh - 80px));background:var(--frame);border-radius:12px;overflow:hidden;display:flex;box-shadow:0 30px 80px rgba(0,0,0,.18),0 0 0 1px rgba(0,0,0,.08)}
+.side{width:232px;flex-shrink:0;padding:0 10px 10px;display:flex;flex-direction:column}
+.lights{display:flex;gap:8px;height:44px;align-items:center;padding-left:8px}
+.lights span{width:12px;height:12px;border-radius:50%;background:#cfd0d4}
+.nav{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.item{display:flex;align-items:center;gap:8px;min-height:30px;padding:0 8px;border-radius:10px}
+.item.on{background:var(--selected)}
+.item svg{width:16px;height:16px;fill:none;stroke:var(--ink2);stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.mark{width:18px;height:18px;border-radius:5px;background:#e3e3e6;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:600}
+.group{padding:20px 8px 4px;color:var(--ink2);font-size:12px}
+.foot{margin-top:auto;border-top:1px solid var(--hairline);padding:8px 8px 0;color:var(--ink2);font-size:12px;display:flex;align-items:center;gap:8px}
+.foot i{width:7px;height:7px;border-radius:50%;background:#c7c7cc}
+body.building .foot i,body.dreaming .foot i{background:#34a853}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.top{height:48px;flex-shrink:0;display:flex;align-items:center;padding:0 14px;font-weight:550}
+.panel{flex:1;margin:0 8px 8px 0;background:var(--panel);border:1px solid var(--hairline);border-radius:12px;overflow:auto}
+
+.page{max-width:720px;margin:0 auto;padding:40px 24px 48px;display:flex;flex-direction:column;align-items:center}
+
+/* the orbit: Timothy in the middle, his projects around him. Distance is how long
+   since he was with a project; the one he works on comes close, and the work runs along the line */
+.orbit{position:relative;width:640px;height:330px}
+.tim{position:absolute;left:50%;top:50%;width:96px;height:96px;margin:-48px 0 0 -48px;overflow:visible;z-index:2}
+.tim .ring{transform-origin:50px 50px;opacity:0;transition:opacity .3s var(--out)}
+body.building .tim .ring{opacity:1;animation:turn 2.4s linear infinite}
+.tim .look{transition:transform .7s var(--out)}
+.tim .lid{transform-box:fill-box;transform-origin:center}
+.tim .lid.blink{animation:blink .22s var(--out)}
+body.dreaming .tim .eyes{animation:drift 7s ease-in-out infinite alternate}
+@keyframes turn{to{transform:rotate(360deg)}}
+@keyframes blink{0%,100%{transform:scaleY(1)}45%{transform:scaleY(.1)}}
+@keyframes drift{from{transform:translate(-1.5px,-1px)}to{transform:translate(1.5px,1.5px)}}
+
+.p{position:absolute;left:50%;top:50%;width:0;height:0;transition:transform .9s var(--out);z-index:1}
+.p .ball{position:absolute;left:-22px;top:-22px;width:44px;height:44px;border-radius:50%;background:var(--fill);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:600;color:var(--ink2);transition:background .5s,color .5s,box-shadow .5s}
+.p .lbl{position:absolute;top:28px;left:-80px;width:160px;text-align:center;line-height:1.35}
+.p .lbl b{display:block;font-weight:550;font-size:12.5px}
+.p .lbl span{font-size:12px;color:var(--ink2)}
+.p.quiet .ball{background:#f6f6f8;color:#b8b8be}
+.p.quiet .lbl b{color:var(--ink2)}
+.p.with .ball{background:#fff;color:var(--blue);box-shadow:0 0 0 1.5px var(--blue)}
+
+.link{position:absolute;left:50%;top:50%;height:2px;margin-top:-1px;transform-origin:0 50%;overflow:hidden;opacity:0;transition:opacity .4s var(--out),width .9s var(--out),transform .9s var(--out)}
+.link::before{content:"";position:absolute;inset:0 -12px 0 -12px;background:repeating-linear-gradient(90deg,var(--blue) 0 3px,transparent 3px 12px);opacity:.55;animation:flow .9s linear infinite}
+.link.on{opacity:1}
+body.dreaming .link::before{animation-duration:2.2s}
+@keyframes flow{from{transform:translateX(0)}to{transform:translateX(-12px)}}
+
+.now{position:absolute;left:0;right:0;top:calc(50% + 60px);text-align:center;font-size:13px;color:var(--blue);white-space:nowrap;z-index:3;opacity:0;transition:opacity .3s var(--out)}
+.now.on{opacity:1}
+.now.swap{animation:swap .4s var(--out)}
+@keyframes swap{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.say{margin-top:24px;text-align:center;min-height:84px}
+.say h1{font-size:26px;line-height:1.2;font-weight:650;letter-spacing:-.02em;margin:0}
+.say p{font-size:15px;color:var(--ink2);margin:8px 0 0}
+.say.arrive{animation:arrive .42s var(--out)}
+@keyframes arrive{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.act{margin-top:22px;height:38px;padding:0 18px;border-radius:19px;font-size:14px;font-weight:550;background:var(--blue);color:#fff}
+.act:hover{background:#1c4299}
+.act.quiet{background:var(--blue-soft);color:var(--blue)}
+
+.asks{margin-top:52px;width:560px;display:flex;flex-direction:column}
+.ask{display:flex;align-items:center;gap:16px;padding:12px 0}
+.ask+.ask{border-top:1px solid var(--hairline)}
+.ask p{flex:1;margin:0;font-size:13.5px;line-height:1.45}
+.ask p span{color:var(--ink2)}
+.ask button{font-size:12.5px;font-weight:550;color:var(--blue);padding:4px 2px}
+.ask button.no{color:var(--ink2);font-weight:500}
+
+.mock{display:flex;gap:4px;background:rgba(255,255,255,.7);padding:4px;border-radius:10px;font-size:12px}
+.mock button{padding:5px 10px;border-radius:7px;color:#555}
+.mock button.on{background:#fff;color:#000;box-shadow:0 1px 2px rgba(0,0,0,.1)}
+.mock span{padding:5px 6px 5px 8px;color:#777}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body class="idle">
+<div class="win">
+  <aside class="side">
+    <div class="lights"><span></span><span></span><span></span></div>
+    <ul class="nav">
+      <li class="item on"><svg viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Now</li>
+      <li class="item"><svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M5 5l14 14M19 5 5 19"/></svg>Weekly freeze</li>
+      <li class="item"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></svg>Presentation</li>
+    </ul>
+    <div class="group">Projects</div>
+    <ul class="nav">
+      <li class="item"><span class="mark">B</span>BuyAllBricks</li>
+      <li class="item"><span class="mark">L</span>Lairner</li>
+      <li class="item"><span class="mark">O</span>Ollie</li>
+    </ul>
+    <div class="group">Timothy</div>
+    <ul class="nav">
+      <li class="item"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M16 12h2"/></svg>Money</li>
+      <li class="item"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Settings</li>
+    </ul>
+    <div class="foot"><i></i><span id="foot">Nothing running</span></div>
+  </aside>
+  <div class="main">
+    <div class="top">Now</div>
+    <div class="panel">
+      <div class="page">
+        <div class="orbit" id="orbit">
+          <div class="link" id="link"></div>
+          <div class="now" id="now"></div>
+          <div class="p" id="p-lairner"><div class="ball">L</div><div class="lbl"><b>Lairner</b><span>today</span></div></div>
+          <div class="p" id="p-bab"><div class="ball">B</div><div class="lbl"><b>BuyAllBricks</b><span>3 days ago</span></div></div>
+          <div class="p quiet" id="p-ollie"><div class="ball">O</div><div class="lbl"><b>Ollie</b><span>quiet for 12 days</span></div></div>
+          <svg class="tim" viewBox="0 0 100 100" aria-hidden="true">
+            <defs><radialGradient id="body" cx="36%" cy="30%" r="80%"><stop offset="0" stop-color="#5f86ea"/><stop offset=".55" stop-color="#2d58c4"/><stop offset="1" stop-color="#1a3c93"/></radialGradient></defs>
+            <circle class="ring" cx="50" cy="50" r="48" fill="none" stroke="#2350b8" stroke-opacity=".3" stroke-width="2" stroke-linecap="round" stroke-dasharray="60 242"/>
+            <circle cx="50" cy="50" r="40" fill="url(#body)"/>
+            <g class="look" id="look"><g class="eyes"><ellipse class="lid" id="lid" cx="50" cy="50" rx="9" ry="9.5" fill="#fff"/></g></g>
+          </svg>
+        </div>
+
+        <div class="say" id="say"></div>
+        <button class="act" id="act"></button>
+
+        <div class="asks" id="asks">
+          <div class="ask"><p>Offline lessons ran out of time after 90 minutes. <span>Lairner</span></p><button>Try again</button><button class="no">Later</button></div>
+          <div class="ask"><p>The price shows twice on the product page. I'd fix it this week. <span>Ollie</span></p><button>Fix it</button><button class="no">It can wait</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="mock"><span>Mock state</span><button data-s="idle" class="on">Idle</button><button data-s="dreaming">Dreaming</button><button data-s="building">Building</button></div>
+
+<script>
+// Where each project sits around him: far means he hasn't been with it for a while
+const SPOTS = {
+  idle:     { lairner: [-190, -56], bab: [200, -84], ollie: [262, 64] },
+  dreaming: { lairner: [-224, -46], bab: [214, -96], ollie: [170, 26] },
+  building: { lairner: [-168, -40], bab: [226, -92], ollie: [270, 70] },
+}
+const STATES = {
+  idle: { h: 'Ollie has been quiet for 12 days.', p: 'I could read through it now and come back with ideas.', act: 'Dream about Ollie', quiet: false, look: 'ollie', foot: 'Nothing running' },
+  dreaming: { h: 'I\u2019m reading Ollie for ideas.', p: 'Four minutes in. Nothing to decide yet.', act: 'Stop after Ollie', quiet: true, look: 'ollie', with: 'ollie', foot: 'Dreaming about Ollie',
+    steps: ['Reading README.md', 'Looking through shop/', 'Reading shop/product.tsx', 'Searching for "price"', 'Reading docs/launch-plan.md'] },
+  building: { h: 'I\u2019m building Funnel analytics for Lairner.', p: 'Started 14 minutes ago, on its own branch.', act: 'Stop after this one', quiet: true, look: 'lairner', with: 'lairner', foot: 'Building Funnel analytics',
+    steps: ['Reading src/analytics/events.ts', 'Editing src/analytics/funnel.ts', 'Writing funnel.test.ts', 'Running the tests', 'Type-checking', 'Committing'] },
+}
+const $ = (id) => document.getElementById(id)
+let state = 'idle', timer, i = 0
+
+function place() {
+  const spots = SPOTS[state], s = STATES[state]
+  for (const [k, [x, y]] of Object.entries(spots)) {
+    const el = $(`p-${k}`)
+    el.style.transform = `translate(${x}px, ${y}px)`
+    el.classList.toggle('with', s.with === k)
+    el.classList.toggle('quiet', k === 'ollie' && s.with !== 'ollie')
+  }
+  // his eye turns to the project he talks about
+  const [lx, ly] = spots[s.look], d = Math.hypot(lx, ly)
+  $('look').style.transform = `translate(${(lx / d) * 9}px, ${(ly / d) * 9}px)`
+  const link = $('link'), now = $('now')
+  if (s.with) {
+    const [x, y] = spots[s.with], len = Math.hypot(x, y) - 70
+    link.style.width = `${len}px`
+    link.style.transform = `rotate(${Math.atan2(y, x)}rad) translateX(48px)`
+    link.classList.add('on')
+    now.classList.add('on')
+  } else {
+    link.classList.remove('on'); now.classList.remove('on')
+  }
+}
+
+function step() {
+  const s = STATES[state]
+  $('now').textContent = s.steps[i++ % s.steps.length]
+  $('now').classList.remove('swap'); void $('now').offsetWidth; $('now').classList.add('swap')
+  $('lid').classList.remove('blink'); void $('lid').getBBox(); $('lid').classList.add('blink')
+}
+
+function show(next, first) {
+  state = next
+  const s = STATES[next]
+  document.body.className = next
+  $('say').innerHTML = `<h1>${s.h}</h1><p>${s.p}</p>`
+  if (!first) { $('say').classList.remove('arrive'); void $('say').offsetWidth; $('say').classList.add('arrive') }
+  $('act').textContent = s.act
+  $('act').classList.toggle('quiet', s.quiet)
+  $('foot').textContent = s.foot
+  $('asks').style.display = next === 'idle' ? '' : 'none'
+  place()
+  clearInterval(timer); i = 0
+  if (s.steps) { step(); timer = setInterval(step, 2400) }
+  document.querySelectorAll('.mock button').forEach((b) => b.classList.toggle('on', b.dataset.s === next))
+}
+document.querySelectorAll('.mock button').forEach((b) => b.addEventListener('click', () => show(b.dataset.s)))
+show('idle', true)
+</script>
+</body>
+</html>

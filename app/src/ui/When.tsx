@@ -37,9 +37,8 @@ export function When({ iso }: { iso: string }) {
     <>
       {phrase}
       {date && (
-        <Box component="span" sx={{ color: 'text.secondary' }}>
-          {' '}
-          · {date}
+        <Box component="span" sx={{ color: 'text.secondary', ml: 0.75 }}>
+          {date}
         </Box>
       )}
     </>

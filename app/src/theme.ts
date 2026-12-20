@@ -2,19 +2,19 @@ import { createTheme, type Shadows } from '@mui/material/styles'
 
 // Cleanism theme: Linear's and Apple's look rather than Material's. Neutrals built from
 // black and white opacities, one accent (the one primary action of a view, focus rings,
-// real alerts), Inter at 13 px, quiet 32 px controls, hairlines instead of boxes.
+// real alerts), the system font at 13 px, quiet 32 px controls, hairlines instead of boxes.
 // Screens style themselves with these tokens (CSS variables, so light and dark follow).
 
-/** The brand accent in light mode: the burnt orange of the navigation mocks */
-export const ACCENT = '#b8481a'
+/** The brand accent in light mode: Timothy's deep blue (mocks/now-2-orbit.html) */
+export const ACCENT = '#2350b8'
 /**
  * The accent in dark mode: lighter, so accent-colored text on the dark background passes
  * WCAG AA (≥ 4.5:1). Surfaces in this color then carry near-black text (INK), because
  * white on a light accent fails. `ACCENT_DARK_HOVER` is the contained buttons' hover:
  * lighter still, since MUI's derived darker shade would drop the dark text below AA.
  */
-export const ACCENT_DARK = '#ee8a5e'
-export const ACCENT_DARK_HOVER = '#f2a17d'
+export const ACCENT_DARK = '#8eaaf5'
+export const ACCENT_DARK_HOVER = '#a9bff8'
 export const INK = '#161616'
 
 /** localStorage key for the light/dark choice (also read by the inline script in index.html) */
@@ -57,7 +57,8 @@ const FLOAT = 'var(--ui-shadow)'
 // Accent ring on keyboard focus (CSS variable, so it follows light/dark)
 export const FOCUS_RING = { outline: '2px solid var(--mui-palette-primary-main)', outlineOffset: 2 }
 
-const font = '"Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif'
+// The Mac's own typeface (SF Pro): a native app, not a web page
+const font = '-apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, "Segoe UI", sans-serif'
 
 export const theme = createTheme({
   cssVariables: { colorSchemeSelector: 'class' },
@@ -87,7 +88,7 @@ export const theme = createTheme({
   transitions: {
     duration: { shortest: 100, shorter: 120, short: 150, standard: 150, complex: 150, enteringScreen: 150, leavingScreen: 120 },
   },
-  // One typeface (Inter, variable), two weights: 400 for text, 550 for emphasis and
+  // One typeface (the system's), two weights: 400 for text, 550 for emphasis and
   // headings. UI text 13 px (body1), meta 12 px (body2), page titles 20 px (h1),
   // section titles 14 px (h2).
   typography: {
@@ -107,7 +108,7 @@ export const theme = createTheme({
       styleOverrides: {
         ':root': tokens.light,
         ':root.dark': tokens.dark,
-        body: { fontFeatureSettings: '"cv11", "ss01"', WebkitFontSmoothing: 'antialiased' },
+        body: { WebkitFontSmoothing: 'antialiased' },
         // Links and native controls; MUI buttons get the same ring through MuiButtonBase
         ':focus-visible': FOCUS_RING,
         '@media (prefers-reduced-motion: reduce)': {

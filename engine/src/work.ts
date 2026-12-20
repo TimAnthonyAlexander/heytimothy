@@ -5,7 +5,9 @@ import { BuildError, type BuildService } from "./builds.ts";
 import { DreamError, dreamSettled, startDream } from "./dreams.ts";
 import type { FreezeService } from "./freeze.ts";
 import type { SettingsService } from "./settings.ts";
+import { lastActivity, repoRoot } from "./git.ts";
 import type { Build, Project, Proposal, Store } from "./store.ts";
+import { recentSteps, trailKey, type Step } from "./trail.ts";
 
 export type WorkKind = "work" | "dream";
 
@@ -28,8 +30,8 @@ interface Session {
 export type Doing =
     | { readonly kind: "idle" }
     | { readonly kind: "freeze"; readonly closesAt: string }
-    | { readonly kind: "building"; readonly project: string; readonly title: string; readonly since: string; readonly branch: string }
-    | { readonly kind: "dreaming"; readonly projects: readonly string[] };
+    | { readonly kind: "building"; readonly projectId: number; readonly project: string; readonly title: string; readonly since: string; readonly branch: string }
+    | { readonly kind: "dreaming"; readonly projectIds: readonly number[]; readonly projects: readonly string[]; readonly since: string };
 
 export interface QueueItem {
     readonly proposal: Proposal;
@@ -38,8 +40,24 @@ export interface QueueItem {
     readonly blocked: string | null;
 }
 
+/** What Timothy knows about a project, for what he says about it and where it sits around him */
+export interface ProjectFacts {
+    readonly id: number;
+    readonly name: string;
+    // It has folders he can read
+    readonly dreamable: boolean;
+    // When he last dreamt about it or built in it
+    readonly lastWorkAt: string | null;
+    // The newest commit or branch switch in its repos; null without a repo
+    readonly lastChangeAt: string | null;
+}
+
 export interface Now {
     readonly doing: Doing;
+    // What the running build or dream is doing, newest first
+    readonly trail: readonly Step[];
+    // Every project; the ones he can dream about first, in the order he would
+    readonly projects: readonly ProjectFacts[];
     readonly session: { readonly kind: WorkKind; readonly stopping: boolean } | null;
     readonly nextFreezeAt: string | null;
     readonly queue: readonly QueueItem[];
@@ -48,13 +66,15 @@ export interface Now {
     readonly button: { readonly action: WorkKind | "stop"; readonly count: number; readonly disabled: string | null };
 }
 
-// Checking a repo spawns git; the Now page asks every few seconds
+// Checking a repo spawns git; the Now page asks every second while Timothy works
 const CHECK_TTL_MS = 15_000;
+const CHANGE_TTL_MS = 60_000;
 
 export class WorkService {
     private session: Session | null = null;
     private running: Promise<void> | null = null;
     private readonly checked = new Map<number, { readonly at: number; readonly reason: string | null }>();
+    private readonly changes = new Map<number, { readonly at: number; readonly value: string | null }>();
 
     constructor(
         private readonly store: Store,
@@ -86,17 +106,19 @@ export class WorkService {
             .map(({ p }) => p);
     }
 
-    async start(kind: WorkKind): Promise<void> {
+    /** Builds the queue, or dreams about every project (or only `projectId`) */
+    async start(kind: WorkKind, projectId?: number): Promise<void> {
         if (this.session) throw new WorkError("Timothy is already working.", "busy");
         if (this.store.openFreeze()) throw new WorkError("Close the freeze first.", "freeze_open");
         if (kind === "work" && (await this.runnable()).length === 0) throw new WorkError("Nothing is ready to build.", "nothing_to_do");
-        if (kind === "dream" && this.dreamable().length === 0) throw new WorkError("No project has a folder to read.", "nothing_to_do");
+        const dreams = this.dreamable().filter((p) => projectId === undefined || p.id === projectId);
+        if (kind === "dream" && dreams.length === 0) throw new WorkError("There's no folder to read.", "nothing_to_do");
         // Checked again for real when its turn comes
         this.checked.clear();
 
         const session: Session = { kind, stopping: false, tried: new Set() };
         this.session = session;
-        this.running = (kind === "work" ? this.work(session) : this.dream(session))
+        this.running = (kind === "work" ? this.work(session) : this.dream(session, dreams))
             .catch((e: Error) => console.error(`Work session failed: ${e.message}`))
             .finally(() => {
                 this.session = null;
@@ -134,8 +156,8 @@ export class WorkService {
         }
     }
 
-    private async dream(s: Session): Promise<void> {
-        for (const project of this.dreamable()) {
+    private async dream(s: Session, projects: readonly Project[]): Promise<void> {
+        for (const project of projects) {
             if (!this.goOn(s)) return;
             try {
                 startDream(project.id, { store: this.store, config: this.config });
@@ -156,6 +178,16 @@ export class WorkService {
         return reason;
     }
 
+    private async lastChange(p: Project): Promise<string | null> {
+        const hit = this.changes.get(p.id);
+        if (hit && Date.now() - hit.at < CHANGE_TTL_MS) return hit.value;
+        const roots = (await Promise.all(p.codeFolders.map(repoRoot))).filter((r): r is string => r !== null);
+        const seconds = Math.max(0, ...(await Promise.all([...new Set(roots)].map(lastActivity))));
+        const value = seconds > 0 ? new Date(seconds * 1000).toISOString() : null;
+        this.changes.set(p.id, { at: Date.now(), value });
+        return value;
+    }
+
     private async runnable(): Promise<Proposal[]> {
         const queue = this.queue();
         const reasons = await Promise.all(queue.map((p) => this.blocked(p.id)));
@@ -171,9 +203,16 @@ export class WorkService {
         const dreams = this.store.runningDreams();
 
         const doing: Doing = build
-            ? { kind: "building", project: name(build.projectId), title: this.store.getProposal(build.proposalId)?.title ?? "", since: build.startedAt, branch: build.branch }
+            ? {
+                  kind: "building",
+                  projectId: build.projectId,
+                  project: name(build.projectId),
+                  title: this.store.getProposal(build.proposalId)?.title ?? "",
+                  since: build.startedAt,
+                  branch: build.branch,
+              }
             : dreams.length
-              ? { kind: "dreaming", projects: dreams.map((d) => name(d.projectId)) }
+              ? { kind: "dreaming", projectIds: dreams.map((d) => d.projectId), projects: dreams.map((d) => name(d.projectId)), since: dreams[0]!.startedAt }
               : open
                 ? { kind: "freeze", closesAt: open.closesAt }
                 : { kind: "idle" };
@@ -195,18 +234,40 @@ export class WorkService {
             .filter((p) => p.urgent)
             .map((p) => ({ proposal: p, project: name(p.projectId) }));
 
-        const dreamable = this.dreamable().length;
+        const dreamable = this.dreamable();
+        const others = this.store.listProjects().filter((p) => !dreamable.some((d) => d.id === p.id));
+        const projects: ProjectFacts[] = await Promise.all(
+            [...dreamable, ...others].map(async (p) => {
+                const worked = [this.store.dreamRuns(p.id, 1)[0]?.startedAt, this.store.builds(p.id, 1)[0]?.startedAt].filter((t): t is string => !!t).sort();
+                return {
+                    id: p.id,
+                    name: p.name,
+                    dreamable: dreamable.includes(p),
+                    lastWorkAt: worked.at(-1) ?? null,
+                    lastChangeAt: await this.lastChange(p),
+                };
+            }),
+        );
+        const trail = build
+            ? recentSteps(trailKey("build", build.id))
+            : dreams
+                  .flatMap((d) => recentSteps(trailKey("dream", d.id)))
+                  .sort((a, b) => b.id - a.id)
+                  .slice(0, 8);
+
         const s = this.session;
         const button: Now["button"] = s
             ? { action: "stop", count: 0, disabled: s.stopping ? "Stops when the current one is done." : null }
             : runnable > 0
               ? { action: "work", count: runnable, disabled: open ? "Close the freeze first." : null }
-              : dreamable > 0
-                ? { action: "dream", count: dreamable, disabled: open ? "Close the freeze first." : null }
+              : dreamable.length > 0
+                ? { action: "dream", count: dreamable.length, disabled: open ? "Close the freeze first." : null }
                 : { action: "dream", count: 0, disabled: "Add a project with a code or document folder first." };
 
         return {
             doing,
+            trail,
+            projects,
             session: s ? { kind: s.kind, stopping: s.stopping } : null,
             nextFreezeAt: open ? null : this.freeze.nextAt(at).toISOString(),
             queue,

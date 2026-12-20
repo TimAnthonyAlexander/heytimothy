@@ -10,6 +10,8 @@ export interface YeJob {
     readonly effort: string;
     readonly darioBaseUrl: string;
     readonly timeoutMs: number;
+    // Each tool Ye starts, as it starts it
+    readonly onTool?: (name: string, args: unknown) => void;
 }
 
 export interface YeOutcome {
@@ -63,6 +65,36 @@ export function parseSummary(stdout: string): YeOutcome | null {
     }
 }
 
+/**
+ * Reads Ye's stream-json line by line, reporting each tool start as it comes. Returns
+ * the output's tail, which holds the run summary (a tool result line can be huge, so
+ * the whole output is not kept).
+ */
+export async function readEvents(stream: ReadableStream<Uint8Array>, onTool?: (name: string, args: unknown) => void): Promise<string> {
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let tail = "";
+    const line = (l: string) => {
+        if (!l.trim()) return;
+        tail = l;
+        if (!onTool || !l.includes('"tool.start"')) return;
+        try {
+            const e = JSON.parse(l) as { type?: string; name?: string; args?: unknown };
+            if (e.type === "tool.start" && typeof e.name === "string") onTool(e.name, e.args);
+        } catch {
+            // A line that isn't JSON says nothing about a tool
+        }
+    };
+    for await (const chunk of stream) {
+        buffer += decoder.decode(chunk, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop()!;
+        lines.forEach(line);
+    }
+    line(buffer + decoder.decode());
+    return tail;
+}
+
 export function yeRunner(home: string): YeRunner {
     return async (job) => {
         const bin = findYe();
@@ -71,7 +103,7 @@ export function yeRunner(home: string): YeRunner {
         mkdirSync(yeHome, { recursive: true });
         await Bun.write(join(yeHome, "config.json"), `${JSON.stringify(yeConfig(job), null, 2)}\n`);
 
-        const proc = Bun.spawn([bin, "--provider", "dario", "--model", job.model, "--output-format", "json", "-p", job.prompt], {
+        const proc = Bun.spawn([bin, "--provider", "dario", "--model", job.model, "--output-format", "stream-json", "-p", job.prompt], {
             cwd: job.cwd,
             stdin: "ignore",
             stdout: "pipe",
@@ -83,7 +115,7 @@ export function yeRunner(home: string): YeRunner {
             timedOut = true;
             proc.kill();
         }, job.timeoutMs);
-        const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+        const [out, err] = await Promise.all([readEvents(proc.stdout, job.onTool), new Response(proc.stderr).text(), proc.exited]);
         clearTimeout(timer);
 
         const minutes = Math.round(job.timeoutMs / 60_000);
