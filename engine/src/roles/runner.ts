@@ -61,6 +61,8 @@ export interface RunDeps {
     readonly onTool?: (name: string, input: Record<string, unknown>) => void;
 }
 
+const REPAIR_TURNS = 2;
+
 const lastTurnNote = (finish: string) => `This is your last turn. Call ${finish} now with what you have; no other tool will run.`;
 
 const CUT_OFF_NOTE =
@@ -84,8 +86,10 @@ export async function runRole<Ctx, Result>(role: Role<Ctx, Result>, prompt: stri
     let usage: DarioUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
     const done = (turns: number, extra: { result: Result | null; error?: string }): RoleRun<Result> => ({ ...extra, turns, usage, transcript: messages });
 
-    for (let turn = 1; turn <= role.maxTurns; turn++) {
-        const last = turn === role.maxTurns;
+    // A run that did its work and only handed it in wrong at the end gets a turn or two to fix it
+    let limit = role.maxTurns;
+    for (let turn = 1; turn <= limit; turn++) {
+        const last = turn >= role.maxTurns;
         const started = performance.now();
         let reply;
         try {
@@ -126,6 +130,7 @@ export async function runRole<Ctx, Result>(role: Role<Ctx, Result>, prompt: stri
                 const parsed = role.finish.parse(input);
                 if (parsed.ok) return done(turn, { result: parsed.result });
                 results.push({ type: "tool_result", tool_use_id: call.id, content: parsed.error, is_error: true });
+                if (last && limit < role.maxTurns + REPAIR_TURNS) limit = turn + 1;
                 continue;
             }
             const tool = byName.get(call.name);
@@ -143,7 +148,8 @@ export async function runRole<Ctx, Result>(role: Role<Ctx, Result>, prompt: stri
         }
         if (cutOff) results.push({ type: "text", text: CUT_OFF_NOTE });
         if (turn + 1 === role.maxTurns) results.push({ type: "text", text: lastTurnNote(role.finish.name) });
+        else if (last && turn < limit) results.push({ type: "text", text: `Fix what's wrong and call ${role.finish.name} again; no other tool will run.` });
         messages.push({ role: "user", content: results });
     }
-    return done(role.maxTurns, { result: null, error: `The ${role.id} used all ${role.maxTurns} turns without finishing.` });
+    return done(limit, { result: null, error: `The ${role.id} used all ${role.maxTurns} turns without finishing.` });
 }

@@ -102,6 +102,13 @@ export function failedLine(title: string, error: string | null): string {
   return `I couldn't build ${title}. ${shortPath(error ?? '')}`.trim()
 }
 
+/** A dream that failed, as he'd tell you */
+export function dreamFailedLine(project: string, error: string | null): string {
+  if (error?.includes('turns without finishing')) return `I read ${project} but ran out of time before handing in my ideas.`
+  if (error?.startsWith('The engine stopped')) return `My dream about ${project} stopped when the app closed.`
+  return `My dream about ${project} failed. ${shortPath(error ?? '')}`.trim()
+}
+
 /** A build that can't start, as he'd tell you */
 export function blockedLine(title: string, reason: string): string {
   const dirty = reason.match(/^(.+) has uncommitted changes/)?.[1]

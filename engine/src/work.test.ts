@@ -232,6 +232,19 @@ describe("start dreaming", () => {
         expect((await call(deps, "/now/start", { kind: "dream", projectId: 999 })).status).toBe(409);
     });
 
+    test("a project whose last dream failed waits on you, until a dream about it works", async () => {
+        const deps = testDeps({ dario: { baseUrl: dario.url }, models: { dreamer: { model: "claude-haiku-5-5", effort: "low" } } });
+        const p = deps.store.createProject({ name: "Squared", codeFolders: [folder()], docFolders: [], people: [] });
+        const run = deps.store.startDreamRun(p.id);
+        deps.store.finishDreamRun(run.id, { ok: false, error: "The dreamer used all 25 turns without finishing.", turns: 25, inputTokens: 0, outputTokens: 0, proposals: [] });
+        expect((await deps.work.now()).failedDreams).toMatchObject([{ projectId: p.id, project: "Squared", error: "The dreamer used all 25 turns without finishing." }]);
+
+        dario.play([submit("An idea")]);
+        await deps.work.start("dream", p.id);
+        await deps.work.settled();
+        expect((await deps.work.now()).failedDreams).toEqual([]);
+    });
+
     test("with nothing to work on, the button says why", async () => {
         const deps = testDeps();
         expect((await deps.work.now()).button).toEqual({ action: "dream", count: 0, disabled: "Add a project with a code or document folder first." });

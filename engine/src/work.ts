@@ -62,6 +62,8 @@ export interface Now {
     readonly nextFreezeAt: string | null;
     readonly queue: readonly QueueItem[];
     readonly failed: readonly { readonly proposal: Proposal; readonly project: string; readonly build: Build }[];
+    // Projects whose last dream failed, until a dream about them works
+    readonly failedDreams: readonly { readonly projectId: number; readonly project: string; readonly error: string | null; readonly at: string }[];
     readonly urgent: readonly { readonly proposal: Proposal; readonly project: string }[];
     readonly button: { readonly action: WorkKind | "stop"; readonly count: number; readonly disabled: string | null };
 }
@@ -235,6 +237,10 @@ export class WorkService {
             .map((p) => ({ proposal: p, project: name(p.projectId) }));
 
         const dreamable = this.dreamable();
+        const failedDreams = dreamable.flatMap((p) => {
+            const last = this.store.dreamRuns(p.id, 1)[0];
+            return last?.status === "failed" ? [{ projectId: p.id, project: p.name, error: last.error, at: last.finishedAt ?? last.startedAt }] : [];
+        });
         const others = this.store.listProjects().filter((p) => !dreamable.some((d) => d.id === p.id));
         const projects: ProjectFacts[] = await Promise.all(
             [...dreamable, ...others].map(async (p) => {
@@ -272,6 +278,7 @@ export class WorkService {
             nextFreezeAt: open ? null : this.freeze.nextAt(at).toISOString(),
             queue,
             failed,
+            failedDreams,
             urgent,
             button,
         };

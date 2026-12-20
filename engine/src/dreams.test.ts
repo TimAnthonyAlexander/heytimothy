@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { dreamSettled } from "./dreams.ts";
+import { dreamerRole, parseProposal } from "./roles/dreamer.ts";
 import { runRole, type Role } from "./roles/runner.ts";
 import { handle, type EngineDeps } from "./server.ts";
 import { Store } from "./store.ts";
@@ -95,6 +96,41 @@ describe("role runner", () => {
         expect(out.error).toContain("all 3 turns");
         expect(JSON.stringify(dario.requests[1]!.messages.at(-1))).not.toContain("last turn");
         expect(JSON.stringify(dario.requests[2]!.messages.at(-1))).toContain("last turn");
+    });
+
+    test("a hand-in that fails on the last turn gets up to two more turns to fix it", async () => {
+        dario.play([
+            { reply: [toolUse("a", "peek", {})] },
+            { reply: [toolUse("b", "peek", {})] },
+            { reply: [toolUse("c", "done", {})] },
+            { reply: [toolUse("d", "done", { answer: "fixed" })] },
+        ]);
+        const out = await run(1);
+        expect(out.result).toBe("fixed");
+        expect(out.turns).toBe(4);
+        expect(JSON.stringify(dario.requests[3]!.messages.at(-1))).toContain("call done again");
+
+        dario.play([{ reply: [toolUse("a", "peek", {})] }, { reply: [toolUse("b", "peek", {})] }, ...[1, 2, 3].map((i) => ({ reply: [toolUse(`f${i}`, "done", {})] }))]);
+        const given = await run(1);
+        expect(given.result).toBeNull();
+        expect(given.turns).toBe(5);
+    });
+});
+
+describe("proposals from the dreamer", () => {
+    const base = { what: "W", why: "Y", kind: "fix", size: "S" };
+
+    test("a title a little over 80 characters is fine; a far longer one is refused, saying exactly why", () => {
+        expect(parseProposal({ ...base, title: "x".repeat(84) }, "Proposal 3").ok).toBe(true);
+        expect(parseProposal({ ...base, title: "x".repeat(130), size: "XL" }, "Proposal 3")).toEqual({
+            ok: false,
+            error: "Proposal 3: its title is 130 characters (keep it under 80); size must be one of XS, S, M, L.",
+        });
+    });
+
+    test("every bad proposal is named in one go", () => {
+        const out = dreamerRole({ model: "m", effort: "low" }).finish.parse({ proposals: [{ ...base, title: "Ok" }, { ...base }, { ...base, title: "T", kind: "x" }] });
+        expect(out).toEqual({ ok: false, error: "Proposal 2: it has no title.\nProposal 3: kind must be one of fix, feature, business." });
     });
 });
 

@@ -140,6 +140,8 @@ export type Now = {
   nextFreezeAt: string | null
   queue: { proposal: Proposal; project: string; blocked: string | null }[]
   failed: { proposal: Proposal; project: string; build: Build }[]
+  // Projects whose last dream failed, until a dream about them works
+  failedDreams: { projectId: number; project: string; error: string | null; at: string }[]
   urgent: { proposal: Proposal; project: string }[]
   button: { action: WorkKind | 'stop'; count: number; disabled: string | null }
 }

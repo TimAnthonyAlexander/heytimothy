@@ -41,7 +41,9 @@ export const dreamerPrompt = ({ project, earlierTitles }: DreamerInput): string 
         earlierTitles.length ? `Earlier proposals (don't repeat these):\n${earlierTitles.map((t) => `- ${t}`).join("\n")}` : "Earlier proposals: none",
     ].join("\n\n");
 
-const text = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() && v.trim().length <= max ? v.trim() : null);
+// The schema asks for 80; a title a bit over it is still fine, so only far longer ones are refused
+const TITLE_MAX = 120;
+const BODY_MAX = 2000;
 
 export const PROPOSAL_SCHEMA = {
     type: "object",
@@ -59,13 +61,22 @@ export const PROPOSAL_SCHEMA = {
 /** One proposal from a model's tool input, or what's wrong with it */
 export function parseProposal(item: unknown, label: string): { ok: true; result: NewProposal } | { ok: false; error: string } {
     const p = (item ?? {}) as Record<string, unknown>;
-    const title = text(p.title, 80);
-    const what = text(p.what, 2000);
-    const why = text(p.why, 2000);
-    if (!title || !what || !why) return { ok: false, error: `${label} needs a title (≤ 80 characters), what and why.` };
+    const str = (k: string) => (typeof p[k] === "string" ? (p[k] as string).trim() : "");
+    const [title, what, why] = [str("title"), str("what"), str("why")];
     const kind = KINDS.find((k) => k === p.kind);
     const size = SIZES.find((s) => s === p.size);
-    if (!kind || !size) return { ok: false, error: `${label} needs kind (${KINDS.join(", ")}) and size (${SIZES.join(", ")}).` };
+    // Every problem at once, exactly, so one more try fixes them all
+    const problems = [
+        !title && "it has no title",
+        title.length > TITLE_MAX && `its title is ${title.length} characters (keep it under 80)`,
+        !what && 'it has no "what"',
+        what.length > BODY_MAX && `its "what" is over ${BODY_MAX} characters`,
+        !why && 'it has no "why"',
+        why.length > BODY_MAX && `its "why" is over ${BODY_MAX} characters`,
+        !kind && `kind must be one of ${KINDS.join(", ")}`,
+        !size && `size must be one of ${SIZES.join(", ")}`,
+    ].filter((x): x is string => !!x);
+    if (problems.length > 0 || !kind || !size) return { ok: false, error: `${label}: ${problems.join("; ")}.` };
     return { ok: true, result: { title, what, why, kind, size, urgent: p.urgent === true } };
 }
 
@@ -96,13 +107,10 @@ export const dreamerRole = (choice: RoleModel): Role<ProjectScope, NewProposal[]
         parse(input) {
             const list = Array.isArray(input.proposals) ? input.proposals : null;
             if (!list || list.length === 0 || list.length > MAX_PROPOSALS) return { ok: false, error: `proposals must be a list of 1 to ${MAX_PROPOSALS} items.` };
-            const proposals: NewProposal[] = [];
-            for (const [i, item] of list.entries()) {
-                const parsed = parseProposal(item, `Proposal ${i + 1}`);
-                if (!parsed.ok) return parsed;
-                proposals.push(parsed.result);
-            }
-            return { ok: true, result: proposals };
+            const parsed = list.map((item, i) => parseProposal(item, `Proposal ${i + 1}`));
+            const errors = parsed.flatMap((p) => (p.ok ? [] : [p.error]));
+            if (errors.length > 0) return { ok: false, error: errors.join("\n") };
+            return { ok: true, result: parsed.flatMap((p) => (p.ok ? [p.result] : [])) };
         },
     },
 });

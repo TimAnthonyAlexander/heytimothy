@@ -8,7 +8,7 @@ import { refreshNow, setNow, useNow } from './now'
 import { Orbit } from './Orbit'
 import type { Mood } from './ui/Presence'
 import { When } from './ui/When'
-import { blockedLine, failedLine, speak, type Act } from './voice'
+import { blockedLine, dreamFailedLine, failedLine, speak, type Act } from './voice'
 
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
@@ -205,8 +205,16 @@ export function NowPage() {
           </Box>
         )}
 
-        {now.failed.length + blocked.length + now.urgent.length > 0 && (
+        {now.failed.length + now.failedDreams.length + blocked.length + now.urgent.length > 0 && (
           <Box sx={{ mt: 6, width: '100%', maxWidth: 560 }}>
+            {now.failedDreams.map((d) => (
+              <Ask
+                key={`d${d.projectId}`}
+                text={dreamFailedLine(d.project, d.error)}
+                project=""
+                answers={now.session ? [] : [{ label: 'Try again', run: () => void run(() => engine.startWork('dream', d.projectId)) }]}
+              />
+            ))}
             {now.failed.map((f) => (
               <Ask
                 key={`f${f.build.id}`}
