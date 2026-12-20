@@ -2,7 +2,7 @@
 
 Domain: heytimothy.app (bought 2026-12-20).
 
-Status: idea phase. No codebase, no stack, no architecture decided. Everything below is direction, not specification.
+Status: early build. The engine and the app run: projects, dreaming, the weekly freeze, builds with the bundled Ye, and the Now page. Everything below is direction, not specification; "The code" lists what exists.
 
 ## How to read this file
 
@@ -139,6 +139,8 @@ When you add to this file, keep the split. Never move something from Part 2 to P
   - A **Past weeks** section at the **bottom** of the nav, slightly gray, showing about the 3 last weeks' presentations/summaries. It is separate from Presentation, not merged with it.
 - **Now page: the orbit mock** (`mocks/now-2-orbit.html`) is the good design, with the lyric-style trail of `mocks/now-1-conversation.html` (the current step bright, earlier ones fading up and away). The orange was "puke-ful"; the mock's blue and look are what he liked.
 - Pages like Now are an **experience**, not CRUD: cleanism stays, but with intentional motion. Motion only when something is really happening (a running dream or build may animate continuously; idle is still). No AI-slop tells (see Tim's checklist in the project memory).
+- **Clear communication is good UX.** Don't put too much info into everything; a secondary detail (like the date after "next Sunday at 18:00") goes in gray.
+- 24-hour time isn't needed; the locale's time is fine, without padded hours ("6:00 PM", not "06:00 PM").
 - The program ships the newest Ye with it, so the user doesn't install two things. (?) Ye could accept a working-dir/home folder for this. Not a big problem.
 - Tim worries that hooking deeply into Ye could make its code messy and cause subtle bugs in the TUI (or the other way round).
 - The Tola daemon is capable but less sophisticated than Ye: no computer use, no browser use. The server-side Tola agent can't run simulators, can't use a subscription, and running on a server is risky.
@@ -153,7 +155,10 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - `engine/`: the harness, TypeScript on Bun. A localhost HTTP server (random port, bearer token) with settings (`~/.heytimothy/settings.json`, only what differs from the defaults), a SQLite store (`~/.heytimothy/heytimothy.db`, numbered migrations in `src/store.ts`) and a dario client (`src/dario.ts`, shaped like Ye's so dario passes requests through). `bun test`, `bun run typecheck`.
 - `app/`: Tauri v2 + React + MUI (cleanism theme, accent `#2350b8`, the system font). Rust (`src-tauri/src/lib.rs`) starts the compiled engine as a sidecar, hands the UI its address and token (`engine_info`), and kills it on exit; the engine also exits when its stdin closes, so it never outlives the app.
 - Builds (`engine/src/builds.ts`): a Go'd proposal is built by the bundled Ye (`src/ye.ts`, headless, `YE_HOME=~/.heytimothy/ye`). Ye does all git work itself, in every repo of the project. The branch name (`build.branchName`, default `timothy/{id}-{title}`) and everything Ye is told about how to work (`build.instructions`, an editable default text) are settings, central and per project. The harness only checks that the repos are clean before, and afterwards lists the branches Ye made or moved and notes a repo left on another branch or with uncommitted changes; it never changes git state. `bun run ye:build` in `app/` bundles Ye from `~/ye` (or `YE_SRC`; on the second laptop it's `~/repos/ye`).
-- Now (`engine/src/work.ts`, `app/src/NowPage.tsx`): one work session at a time (build the Go'd queue, or dream), `GET /now` with what Timothy is doing, his live steps (`src/trail.ts`, from Ye's `stream-json` tool calls and the dreamer's tool calls) and facts per project. His words are templates in `app/src/voice.tsx`, no model call.
+- Now (`engine/src/work.ts`, `app/src/NowPage.tsx`, `app/src/Orbit.tsx`): one work session at a time (build the Go'd queue, or dream about every project or one), `GET /now` with what Timothy is doing, his live steps (`src/trail.ts`, from Ye's `stream-json` tool calls and the dreamer's tool calls), facts per project, failed builds and failed dreams. His words are templates in `app/src/voice.tsx`, no model call. `POST /now/start` (`kind`, optional `projectId`), `POST /now/stop`, `POST /builds/:id/retry`.
+- Roles (`engine/src/roles/runner.ts`): a role ends by calling its finish tool. A hand-in that fails its check on the last turn gets up to two more turns to fix it; the check names every problem exactly. Dreamer proposals: title asked ≤ 80 characters, accepted up to 120.
+- Models: all calls go through dario (`dario.baseUrl`, default `http://localhost:3456`). Default model for dreamer, Talk and implementor is `claude-opus-5-5`; Settings changes it centrally or per project.
+- Setting up a laptop: Bun, Rust (rustup; Tauri needs it), dario running, then `bun install` in `engine/` and `app/`. Paths differ per laptop: on the second one Ye is `~/repos/ye` and Tola `~/repos/tola`, so `YE_SRC=~/repos/ye bun run ye:build`. `~/.heytimothy` (projects, proposals, settings) is per laptop and isn't synced.
 - Run the app: `cd app && bun run tauri dev` (builds the engine binary first). UI in a plain browser: `bun run engine:dev` and `bun run dev` in `app/`, then http://localhost:1420.
 
 ## Part 2: Inferred, not agreed (not rules)
@@ -186,6 +191,16 @@ Suggestions and observations from the assistant during the first brainstorm (202
 - Proposals carry kind (fix/feature/business), size (XS/S/M/L) and urgent, set by the dreamer. Urgent ones get a banner with "Do it this week" / "Not now".
 - Defaults: opens Sunday 18:00, closes by itself after 24 h. "Postpone a day" moves a coming freeze a day, or keeps an open one open a day longer. A missed freeze (app off) opens as soon as the engine runs; one opened by hand up to 4 days early counts as that week's.
 - You can decide on proposals any time, not only during the freeze. Dreams started by hand still run during a freeze.
+
+### Now page, as built (assistant's choices from Tim's words, not confirmed)
+- Timothy is the blue ball in the middle; projects sit around him, farther out the longer since he last dreamt about or built in them. A project nobody committed to for 7+ days looks quiet. The one he works on moves close, joined by a moving line.
+- He says what he'd do next ("Ollie has been quiet for 12 days."), and the one button is that suggestion ("Dream about Ollie", "Build both", "Stop after this one"). Idle he suggests dreaming about one project, the one looked at longest ago.
+- While he works: a ring turns (building) or his eye wanders (dreaming), he blinks once per real step, and the steps scroll like lyrics under his words.
+- What needs you is said as sentences with the answer next to each: a failed build (Try again re-queues it), a failed dream (Try again), a build that can't start (a dirty repo), an urgent proposal.
+- A blocked build stays in the queue but isn't counted or started; Start working skips it. A failed build doesn't go back in the queue by itself.
+- Stop finishes the current build or dream, then ends. A freeze opening mid-session ends it the same way.
+- Accent `#2350b8` (from the orbit mock) and the system font everywhere, replacing the orange and Inter.
+- A failed or thrown-away dream is costly (an Opus dream is ~25 turns): the harness should never throw finished work away over a format detail, and never fail silently.
 
 ### Code observations (2026-12-20, may be outdated)
 - Ye's agent loop (`~/ye/src/pipeline`) doesn't import the TUI. It emits an event stream; approvals are events with reply callbacks. `ye -p` (headless) and subagents already run the same loop without the TUI.
