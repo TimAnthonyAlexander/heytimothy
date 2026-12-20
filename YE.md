@@ -98,7 +98,14 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - Multi-repo projects exist. (Lairner today is just `~/lairner`; `lairner-api/-frontend/-ios` were the project until Dec 2025.)
 - Next build step (agreed): "one project, one dream": add projects (sidebar + page), a role runner that starts short-lived instances with per-role tools, and one dreamer that reads a project read-only and returns proposals shown on the project page.
 
+### Roadmap (agreed 2026-12-20)
+- Order: weekly freeze → Ye's new mode + implementor → presentation → rhythm and budget. Then Talk for real, MCP client, memory and ground truth, advisors and boards, measuring, money, website + backend, shipping the app. The slices themselves are from the assistant's plan; Tim agreed to them.
+- Tim's addition: **configuration** matters a lot. Central configuration and per-project configuration, letting people be very dynamic.
+- The roadmap lives as epics and tasks on the Tola board (HEY) too.
+- The assistant may work through the first slices autonomously; Tim checks in after them.
+
 ### Working on this repo
+- Don't open the Tauri window while working (it jumps in front of Tim). Test in a browser (Vite + `engine:dev`) instead, unless the window itself is what needs checking.
 - All testing that makes real model calls uses cheap Haiku models, to keep token use low.
 - Real users will run Sonnet and Opus models, so expect much better output there than in Haiku tests.
 
