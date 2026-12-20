@@ -161,6 +161,8 @@ export const engine = {
   createProject: (input: NewProject) => request<{ project: Project }>('/projects', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.project),
   project: (id: number) => request<ProjectPage>(`/projects/${id}`),
   dream: (id: number) => request<{ dream: DreamRun }>(`/projects/${id}/dreams`, { method: 'POST' }).then((r) => r.dream),
+  rework: (proposalId: number, feedback: string) =>
+    request<{ proposal: Proposal }>(`/proposals/${proposalId}/rework`, { method: 'POST', body: JSON.stringify({ feedback }) }).then((r) => r.proposal),
   build: (proposalId: number) => request<{ build: Build }>(`/proposals/${proposalId}/build`, post).then((r) => r.build),
 }
 

@@ -165,6 +165,31 @@ describe("projects and dreams over the API", () => {
         expect(JSON.stringify(deps.store.dreamTranscript(page.dreams[0]!.id))).toContain("README first.");
     });
 
+    test("rework: the owner's feedback goes to the reviser, which rewrites the proposal; the decision stays", async () => {
+        const { project } = await create({ name: "Reworked", codeFolders: [makeProjectDir()] });
+        const run = deps.store.startDreamRun(project.id);
+        deps.store.finishDreamRun(run.id, { ok: true, turns: 1, inputTokens: 0, outputTokens: 0, proposals: [{ title: "Offline mode", what: "Build it.", why: "A plan says so.", kind: "feature", size: "M", urgent: false }] });
+        const proposal = deps.store.proposals(project.id)[0]!;
+        deps.store.decide(proposal.id, "go", "you");
+        const rework = (feedback: string) => call(`/proposals/${proposal.id}/rework`, { method: "POST", body: JSON.stringify({ feedback }) });
+
+        dario.play([
+            { reply: [toolUse("a", "read_file", { path: "src/search.ts" })] },
+            { reply: [toolUse("b", "submit_proposal", { title: "Faster search", what: "Index sets by name.", why: "src/search.ts is slow.", kind: "feature", size: "S" })] },
+        ]);
+        const res = await rework("Offline mode exists. Make it about search instead.");
+        expect(res.status).toBe(200);
+        expect(((await res.json()) as { proposal: unknown }).proposal).toMatchObject({ id: proposal.id, title: "Faster search", size: "S", status: "go" });
+        expect(JSON.stringify(dario.requests[0]!.messages)).toContain("Offline mode exists. Make it about search instead.");
+        expect(JSON.stringify(dario.requests[0]!.messages)).toContain("Build it.");
+
+        expect((await rework("  ")).status).toBe(400);
+        dario.play([{ reply: [{ type: "text", text: "no" }] }, { reply: [{ type: "text", text: "no" }] }]);
+        const failed = await rework("Try again.");
+        expect(failed.status).toBe(502);
+        expect(deps.store.getProposal(proposal.id)!.title).toBe("Faster search");
+    });
+
     test("a project without folders can't dream", async () => {
         const { project } = await create({ name: "Empty" });
         const res = await call(`/projects/${project.id}/dreams`, { method: "POST" });

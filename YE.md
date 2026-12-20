@@ -48,6 +48,7 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 ### Dreaming
 - "Dreaming" is the name for brainstorming, researching and small (XS–S) experiments.
 - It keeps what seems most useful. Then someone decides what is worth doing now, later, or not at all. It's a dynamic flow.
+- A proposal has a "Change" button: Tim writes what's wrong, and that goes to an LLM that reworks the proposal itself. The proposal must be right; a correcting note at build time is not acceptable.
 - Dreaming comes from the code. Documents are a lazy way of dreaming (and go stale: a dreamer proposed Lairner's offline mode from an old plan, though it's long built).
 
 ### Rhythm and tokens

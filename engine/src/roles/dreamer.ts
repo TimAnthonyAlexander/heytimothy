@@ -43,6 +43,32 @@ export const dreamerPrompt = ({ project, earlierTitles }: DreamerInput): string 
 
 const text = (v: unknown, max: number): string | null => (typeof v === "string" && v.trim() && v.trim().length <= max ? v.trim() : null);
 
+export const PROPOSAL_SCHEMA = {
+    type: "object",
+    properties: {
+        title: { type: "string", description: "A short name, at most 80 characters" },
+        what: { type: "string", description: "What to build, concretely, in 2-4 sentences" },
+        why: { type: "string", description: "Why it's worth it, grounded in what you read" },
+        kind: { type: "string", enum: KINDS },
+        size: { type: "string", enum: SIZES },
+        urgent: { type: "boolean" },
+    },
+    required: ["title", "what", "why", "kind", "size"],
+} as const;
+
+/** One proposal from a model's tool input, or what's wrong with it */
+export function parseProposal(item: unknown, label: string): { ok: true; result: NewProposal } | { ok: false; error: string } {
+    const p = (item ?? {}) as Record<string, unknown>;
+    const title = text(p.title, 80);
+    const what = text(p.what, 2000);
+    const why = text(p.why, 2000);
+    if (!title || !what || !why) return { ok: false, error: `${label} needs a title (≤ 80 characters), what and why.` };
+    const kind = KINDS.find((k) => k === p.kind);
+    const size = SIZES.find((s) => s === p.size);
+    if (!kind || !size) return { ok: false, error: `${label} needs kind (${KINDS.join(", ")}) and size (${SIZES.join(", ")}).` };
+    return { ok: true, result: { title, what, why, kind, size, urgent: p.urgent === true } };
+}
+
 export const dreamerRole = (choice: RoleModel): Role<ProjectScope, NewProposal[]> => ({
     id: "dreamer",
     system: SYSTEM,
@@ -62,18 +88,7 @@ export const dreamerRole = (choice: RoleModel): Role<ProjectScope, NewProposal[]
                     type: "array",
                     minItems: 1,
                     maxItems: MAX_PROPOSALS,
-                    items: {
-                        type: "object",
-                        properties: {
-                            title: { type: "string", description: "A short name, at most 80 characters" },
-                            what: { type: "string", description: "What to build, concretely, in 2-4 sentences" },
-                            why: { type: "string", description: "Why it's worth it, grounded in what you read" },
-                            kind: { type: "string", enum: KINDS },
-                            size: { type: "string", enum: SIZES },
-                            urgent: { type: "boolean" },
-                        },
-                        required: ["title", "what", "why", "kind", "size"],
-                    },
+                    items: PROPOSAL_SCHEMA,
                 },
             },
             required: ["proposals"],
@@ -83,15 +98,9 @@ export const dreamerRole = (choice: RoleModel): Role<ProjectScope, NewProposal[]
             if (!list || list.length === 0 || list.length > MAX_PROPOSALS) return { ok: false, error: `proposals must be a list of 1 to ${MAX_PROPOSALS} items.` };
             const proposals: NewProposal[] = [];
             for (const [i, item] of list.entries()) {
-                const p = (item ?? {}) as Record<string, unknown>;
-                const title = text(p.title, 80);
-                const what = text(p.what, 2000);
-                const why = text(p.why, 2000);
-                if (!title || !what || !why) return { ok: false, error: `Proposal ${i + 1} needs a title (≤ 80 characters), what and why.` };
-                const kind = KINDS.find((k) => k === p.kind);
-                const size = SIZES.find((s) => s === p.size);
-                if (!kind || !size) return { ok: false, error: `Proposal ${i + 1} needs kind (${KINDS.join(", ")}) and size (${SIZES.join(", ")}).` };
-                proposals.push({ title, what, why, kind, size, urgent: p.urgent === true });
+                const parsed = parseProposal(item, `Proposal ${i + 1}`);
+                if (!parsed.ok) return parsed;
+                proposals.push(parsed.result);
             }
             return { ok: true, result: proposals };
         },

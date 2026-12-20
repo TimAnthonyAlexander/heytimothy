@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Box, Button, ToggleButton, ToggleButtonGroup, Typography } from '@mui/material'
 import { engine, type Build, type Decision, type Proposal } from './engine'
+import { TextInput } from './ui/fields'
 import { segments } from './ui/segments'
 
 const KIND: Record<Proposal['kind'], string> = { fix: 'Fix', feature: 'Feature', business: 'Business' }
@@ -38,7 +39,25 @@ function BuildStatus({ build }: { build: Build }) {
 export function ProposalRow({ proposal, build, onChange }: { proposal: Proposal; build?: Build; onChange: (p: Proposal) => void }) {
   const [error, setError] = useState<string>()
   const [starting, setStarting] = useState(false)
+  const [changing, setChanging] = useState(false)
+  const [feedback, setFeedback] = useState('')
+  const [reworking, setReworking] = useState(false)
   const choice = choiceOf(proposal)
+
+  const rework = async () => {
+    if (!feedback.trim() || reworking) return
+    setError(undefined)
+    setReworking(true)
+    try {
+      onChange(await engine.rework(proposal.id, feedback.trim()))
+      setChanging(false)
+      setFeedback('')
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setReworking(false)
+    }
+  }
 
   const startBuild = async () => {
     setError(undefined)
@@ -90,6 +109,30 @@ export function ProposalRow({ proposal, build, onChange }: { proposal: Proposal;
           {proposal.why}
         </Typography>
         {build && <BuildStatus build={build} />}
+        {changing && (
+          <Box sx={{ mt: 1.5 }}>
+            <TextInput
+              fullWidth
+              multiline
+              minRows={2}
+              autoFocus
+              disabled={reworking}
+              placeholder="What's wrong or what should change? Timothy reworks the proposal."
+              value={feedback}
+              onChange={(e) => setFeedback(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && void rework()}
+              inputProps={{ 'aria-label': `What to change in ${proposal.title}` }}
+            />
+            <Box sx={{ mt: 1, display: 'flex', gap: 1, alignItems: 'center' }}>
+              <Button size="small" variant="contained" disabled={reworking || !feedback.trim()} onClick={() => void rework()}>
+                {reworking ? 'Reworking…' : 'Rework'}
+              </Button>
+              <Button size="small" disabled={reworking} onClick={() => setChanging(false)}>
+                Cancel
+              </Button>
+            </Box>
+          </Box>
+        )}
         {error && (
           <Typography variant="body2" color="primary" role="alert" sx={{ mt: 0.5 }}>
             {error}
@@ -97,6 +140,11 @@ export function ProposalRow({ proposal, build, onChange }: { proposal: Proposal;
         )}
       </Box>
       <Box sx={{ flexShrink: 0, pt: 0.25, display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 1 }}>
+        {!changing && (
+          <Button size="small" onClick={() => setChanging(true)}>
+            Change
+          </Button>
+        )}
         {proposal.status === 'go' && build?.status !== 'running' && (
           <Button size="small" disabled={starting} onClick={() => void startBuild()}>
             {build ? 'Build again' : 'Build now'}

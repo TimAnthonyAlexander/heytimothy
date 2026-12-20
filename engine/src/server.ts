@@ -3,6 +3,8 @@ import { isAbsolute, normalize } from "node:path";
 import { callClaude, darioHealth, DarioError, textOf } from "./dario.ts";
 import { BuildError, type BuildService } from "./builds.ts";
 import { DreamError, startDream } from "./dreams.ts";
+import { reviserPrompt, reviserRole } from "./roles/reviser.ts";
+import { runRole } from "./roles/runner.ts";
 import { FreezeError, type Decision, type FreezeService } from "./freeze.ts";
 import { SettingsError, type SettingsService } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
@@ -109,6 +111,26 @@ async function talk(req: Request, deps: EngineDeps): Promise<Response> {
     }
 }
 
+// The owner's feedback goes to a reviser, which rewrites the proposal itself
+async function rework(req: Request, id: number, deps: EngineDeps): Promise<Response> {
+    const proposal = deps.store.getProposal(id);
+    if (!proposal) return json(req, 404, { error: "proposal_not_found" });
+    const body = await readBody(req);
+    const feedback = typeof body.feedback === "string" ? body.feedback.trim() : "";
+    if (!feedback) return json(req, 400, { error: "feedback_required" });
+    if (feedback.length > 4000) return json(req, 400, { error: "feedback_too_long" });
+
+    const project = deps.store.getProject(proposal.projectId)!;
+    const settings = deps.config.effective(project.id);
+    const out = await runRole(reviserRole(settings.models.dreamer), reviserPrompt(project, proposal, feedback), project, {
+        baseUrl: settings.dario.baseUrl,
+        store: deps.store,
+        signal: req.signal,
+    });
+    if (!out.result) return json(req, 502, { error: "rework_failed", detail: out.error ?? "No reworked proposal came back." });
+    return json(req, 200, { proposal: deps.store.reviseProposal(id, out.result) });
+}
+
 async function route(req: Request, deps: EngineDeps): Promise<Response> {
     const { pathname } = new URL(req.url);
     const m = req.method;
@@ -145,6 +167,8 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
         const body = await readBody(req);
         return json(req, 200, { proposal: deps.freeze.decide(Number(proposal[1]), body.decision as Decision) });
     }
+    const toRework = pathname.match(/^\/proposals\/(\d+)\/rework$/);
+    if (m === "POST" && toRework) return rework(req, Number(toRework[1]), deps);
     const toBuild = pathname.match(/^\/proposals\/(\d+)\/build$/);
     if (m === "POST" && toBuild) return json(req, 202, { build: await deps.builds.start(Number(toBuild[1]), { manual: true }) });
 

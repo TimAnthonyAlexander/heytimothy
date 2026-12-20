@@ -486,6 +486,14 @@ export class Store {
             .run({ id, status, at: by ? now() : null, by });
     }
 
+    /** Replaces what a proposal says and its labels; its decision stays */
+    reviseProposal(id: number, p: NewProposal): Proposal | null {
+        this.db
+            .query("UPDATE proposal SET title = $title, what = $what, why = $why, kind = $kind, size = $size, urgent = $urgent WHERE id = $id")
+            .run({ id, title: p.title, what: p.what, why: p.why, kind: p.kind, size: p.size, urgent: p.urgent ? 1 : 0 });
+        return this.getProposal(id);
+    }
+
     setUrgent(id: number, urgent: boolean): void {
         this.db.query("UPDATE proposal SET urgent = $urgent WHERE id = $id").run({ id, urgent: urgent ? 1 : 0 });
     }
