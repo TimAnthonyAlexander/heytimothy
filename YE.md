@@ -118,6 +118,7 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - Hey Timothy and Ye are two different projects. For LLM plumbing (MCP client, providers, etc.) we copy from Ye freely; that's fine. The coding work itself still runs in Ye.
 - MCP servers should work for the harness's LLM calls, most of them probably read-only.
 - Example: connecting the Tola MCP for task management in the future, but not every board member and every advisor may write to it.
+- Once MCPs are there (Tola), dreamers should check the board with their ideas, in case something's already there.
 
 ### Shape of the software (all tentative)
 - Anything that is a personal-preference question (budget, rhythm, etc.) is configurable, with sane defaults.
