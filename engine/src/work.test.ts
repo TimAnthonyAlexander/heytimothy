@@ -1,0 +1,210 @@
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { handle, type EngineDeps } from "./server.ts";
+import type { NewProposal, Project, Proposal } from "./store.ts";
+import { testDeps } from "./testing/deps.ts";
+import { FakeDario, toolUse } from "./testing/fakeDario.ts";
+import { branchCommitReturn, makeRepo } from "./testing/repo.ts";
+import type { YeJob, YeOutcome, YeRunner } from "./ye.ts";
+
+const dario = new FakeDario();
+afterAll(() => dario.stop());
+
+const done: YeOutcome = { ok: true, result: "Built it.", turns: 1, inputTokens: 0, outputTokens: 0 };
+
+const idea = (title: string, kind: NewProposal["kind"] = "feature"): NewProposal => ({ title, what: "W", why: "Y", kind, size: "S", urgent: false });
+
+const until = async (cond: () => boolean) => {
+    for (let i = 0; i < 200 && !cond(); i++) await Bun.sleep(10);
+    if (!cond()) throw new Error("timed out");
+};
+
+/** A Ye that commits on its own branch, so the build counts as done */
+const committingYe =
+    (jobs: YeJob[]): YeRunner =>
+    async (job) => {
+        jobs.push(job);
+        await branchCommitReturn(job.cwd, `timothy/${jobs.length}`, `f${jobs.length}.ts`);
+        return done;
+    };
+
+/** A Ye that waits until the test lets it finish */
+function gatedYe() {
+    const jobs: YeJob[] = [];
+    const waiting: (() => void)[] = [];
+    const ye: YeRunner = (job) =>
+        new Promise((resolve) => {
+            jobs.push(job);
+            waiting.push(() => void branchCommitReturn(job.cwd, `timothy/${jobs.length}`, `f${jobs.length}.ts`).then(() => resolve(done)));
+        });
+    return { ye, jobs, release: () => waiting.shift()?.() };
+}
+
+const titleOf = (job: YeJob) => job.prompt.match(/^## (.+)$/m)![1];
+
+function addProject(deps: EngineDeps, name: string, codeFolders: string[], ideas: NewProposal[]): { project: Project; proposals: Proposal[] } {
+    const project = deps.store.createProject({ name, codeFolders, docFolders: [], people: [] });
+    const run = deps.store.startDreamRun(project.id);
+    deps.store.finishDreamRun(run.id, { ok: true, turns: 1, inputTokens: 0, outputTokens: 0, proposals: ideas });
+    return { project, proposals: deps.store.proposals(project.id).reverse() };
+}
+
+/** Go, as if said at `at` */
+const goAt = (deps: EngineDeps, p: Proposal, at: string) => {
+    deps.store.decide(p.id, "go", "you");
+    deps.store.db.query("UPDATE proposal SET decided_at = $at WHERE id = $id").run({ at, id: p.id });
+};
+
+const call = (deps: EngineDeps, path: string, body?: unknown) =>
+    handle(
+        new Request(`http://127.0.0.1${path}`, { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body), headers: { authorization: "Bearer t" } }),
+        deps,
+    );
+
+describe("start working", () => {
+    test("builds the queue oldest Go first, skips a blocked one, then stops", async () => {
+        const jobs: YeJob[] = [];
+        const deps = testDeps({}, "t", committingYe(jobs));
+        const shop = addProject(deps, "Shop", [await makeRepo()], [idea("Wishlist"), idea("Search")]);
+        const dirty = await makeRepo();
+        const blog = addProject(deps, "Blog", [dirty], [idea("Comments")]);
+        writeFileSync(join(dirty, "mine.ts"), "mine");
+        goAt(deps, shop.proposals[1]!, "2026-12-01T10:00:00Z");
+        goAt(deps, blog.proposals[0]!, "2026-12-02T10:00:00Z");
+        goAt(deps, shop.proposals[0]!, "2026-12-03T10:00:00Z");
+
+        const before = await deps.work.now();
+        expect(before.queue.map((q) => [q.proposal.title, q.blocked !== null])).toEqual([
+            ["Search", false],
+            ["Comments", true],
+            ["Wishlist", false],
+        ]);
+        expect(before.queue[1]!.blocked).toContain("uncommitted changes");
+        expect(before.button).toEqual({ action: "work", count: 2, disabled: null });
+
+        await deps.work.start("work");
+        await deps.work.settled();
+        expect(jobs.map(titleOf)).toEqual(["Search", "Wishlist"]);
+
+        const after = await deps.work.now();
+        expect(after.session).toBeNull();
+        expect(after.queue.map((q) => q.proposal.title)).toEqual(["Comments"]);
+        // Nothing left that can be built: the button offers dreaming instead
+        expect(after.button).toEqual({ action: "dream", count: 2, disabled: null });
+    });
+
+    test("Stop lets the running build finish, then ends", async () => {
+        const { ye, jobs, release } = gatedYe();
+        const deps = testDeps({}, "t", ye);
+        const { proposals } = addProject(deps, "Shop", [await makeRepo()], [idea("One"), idea("Two")]);
+        proposals.forEach((p, i) => goAt(deps, p, `2026-12-0${i + 1}T10:00:00Z`));
+        const dirty = await makeRepo();
+        writeFileSync(join(dirty, "mine.ts"), "mine");
+        goAt(deps, addProject(deps, "Blog", [dirty], [idea("Comments")]).proposals[0]!, "2026-12-05T10:00:00Z");
+
+        await deps.work.start("work");
+        await until(() => jobs.length === 1);
+        const running = await deps.work.now();
+        expect(running.doing).toMatchObject({ kind: "building", project: "Shop", title: "One" });
+        // The project being built isn't checked mid-build; the others still are
+        expect(running.queue.map((q) => [q.proposal.title, q.blocked !== null])).toEqual([
+            ["Two", false],
+            ["Comments", true],
+        ]);
+        expect(running.button).toEqual({ action: "stop", count: 0, disabled: null });
+        await expect(deps.work.start("dream")).rejects.toMatchObject({ code: "busy" });
+
+        deps.work.stop();
+        expect((await deps.work.now()).button.disabled).toBe("Stops when the current one is done.");
+        release();
+        await deps.work.settled();
+        expect(jobs.map(titleOf)).toEqual(["One"]);
+        expect((await deps.work.now()).queue.map((q) => q.proposal.title)).toEqual(["Two", "Comments"]);
+    });
+
+    test("a freeze that opens mid-session ends it after the current build; nothing starts during a freeze", async () => {
+        const { ye, jobs, release } = gatedYe();
+        const deps = testDeps({}, "t", ye);
+        const { proposals } = addProject(deps, "Shop", [await makeRepo()], [idea("One"), idea("Two")]);
+        proposals.forEach((p, i) => goAt(deps, p, `2026-12-0${i + 1}T10:00:00Z`));
+
+        await deps.work.start("work");
+        await until(() => jobs.length === 1);
+        deps.freeze.open();
+        release();
+        await deps.work.settled();
+        expect(jobs).toHaveLength(1);
+
+        const now = await deps.work.now();
+        expect(now.doing.kind).toBe("freeze");
+        expect(now.button).toEqual({ action: "work", count: 1, disabled: "Close the freeze first." });
+        const refused = await call(deps, "/now/start", { kind: "work" });
+        expect(refused.status).toBe(409);
+        expect(await refused.json()).toMatchObject({ error: "freeze_open" });
+    });
+
+    test("a failed build waits on you; Try again puts it back in the queue", async () => {
+        const deps = testDeps({}, "t", async () => ({ ok: false, result: "", error: "Ran out of time.", turns: 0, inputTokens: 0, outputTokens: 0 }));
+        const { proposals } = addProject(deps, "Shop", [await makeRepo()], [idea("One")]);
+        goAt(deps, proposals[0]!, "2026-12-01T10:00:00Z");
+
+        await deps.work.start("work");
+        await deps.work.settled();
+        const now = await deps.work.now();
+        expect(now.queue).toEqual([]);
+        expect(now.failed).toHaveLength(1);
+        expect(now.failed[0]).toMatchObject({ project: "Shop", proposal: { title: "One" }, build: { error: "Ran out of time." } });
+
+        const retried = (await (await call(deps, `/builds/${now.failed[0]!.build.id}/retry`, {})).json()) as { queue: unknown[]; failed: unknown[] };
+        expect(retried.queue).toHaveLength(1);
+        expect(retried.failed).toEqual([]);
+        expect((await call(deps, "/builds/999/retry", {})).status).toBe(409);
+    });
+});
+
+describe("start dreaming", () => {
+    const folder = () => {
+        const dir = mkdtempSync(join(tmpdir(), "heytimothy-dream-"));
+        writeFileSync(join(dir, "README.md"), "# A project\n");
+        return dir;
+    };
+    const submit = (title: string) => ({ reply: [toolUse("a", "submit_proposals", { proposals: [{ title, what: "W", why: "Y", kind: "fix", size: "XS" }] })] });
+
+    test("dreams about every project with folders, the one dreamt about longest ago first", async () => {
+        const deps = testDeps({ dario: { baseUrl: dario.url }, models: { dreamer: { model: "claude-haiku-5-5", effort: "low" } } });
+        const old = addProject(deps, "Dreamt before", [folder()], []);
+        const fresh = deps.store.createProject({ name: "Never dreamt", codeFolders: [folder()], docFolders: [], people: [] });
+        deps.store.createProject({ name: "No folders", codeFolders: [], docFolders: [], people: [] });
+
+        dario.play([submit("First idea"), submit("Second idea")]);
+        expect((await deps.work.now()).button).toEqual({ action: "dream", count: 2, disabled: null });
+        expect((await call(deps, "/now/start", { kind: "dream" })).status).toBe(200);
+        await deps.work.settled();
+
+        expect(deps.store.proposals(fresh.id).map((p) => p.title)).toEqual(["First idea"]);
+        expect(deps.store.proposals(old.project.id).map((p) => p.title)).toEqual(["Second idea"]);
+    });
+
+    test("with nothing to work on, the button says why", async () => {
+        const deps = testDeps();
+        expect((await deps.work.now()).button).toEqual({ action: "dream", count: 0, disabled: "Add a project with a code or document folder first." });
+        expect((await call(deps, "/now/start", { kind: "work" })).status).toBe(409);
+        expect((await call(deps, "/now/start", { kind: "nap" })).status).toBe(400);
+    });
+});
+
+describe("the freeze page", () => {
+    test("shows the freeze that just closed, with what came of it", () => {
+        const deps = testDeps();
+        const { proposals } = addProject(deps, "Shop", [], [idea("Go"), idea("Veto"), idea("Left open")]);
+        expect(deps.freeze.overview().last).toBeNull();
+        deps.freeze.open();
+        deps.freeze.decide(proposals[0]!.id, "go");
+        deps.freeze.decide(proposals[1]!.id, "veto");
+        deps.freeze.close("you");
+        // A feature is above the default bar, so what was left open waits
+        expect(deps.freeze.overview().last).toMatchObject({ closedBy: "you", go: 1, waiting: 1, vetoed: 1 });
+    });
+});

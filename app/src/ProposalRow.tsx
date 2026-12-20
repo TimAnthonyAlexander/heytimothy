@@ -38,7 +38,6 @@ function BuildStatus({ build }: { build: Build }) {
 /** One proposal with Go / Defer / Veto; picking the chosen one again takes the decision back */
 export function ProposalRow({ proposal, build, onChange }: { proposal: Proposal; build?: Build; onChange: (p: Proposal) => void }) {
   const [error, setError] = useState<string>()
-  const [starting, setStarting] = useState(false)
   const [changing, setChanging] = useState(false)
   const [feedback, setFeedback] = useState('')
   const [reworking, setReworking] = useState(false)
@@ -56,19 +55,6 @@ export function ProposalRow({ proposal, build, onChange }: { proposal: Proposal;
       setError((e as Error).message)
     } finally {
       setReworking(false)
-    }
-  }
-
-  const startBuild = async () => {
-    setError(undefined)
-    setStarting(true)
-    try {
-      await engine.build(proposal.id)
-      onChange(proposal)
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setStarting(false)
     }
   }
 
@@ -143,11 +129,6 @@ export function ProposalRow({ proposal, build, onChange }: { proposal: Proposal;
         {!changing && (
           <Button size="small" onClick={() => setChanging(true)}>
             Change
-          </Button>
-        )}
-        {proposal.status === 'go' && build?.status !== 'running' && (
-          <Button size="small" disabled={starting} onClick={() => void startBuild()}>
-            {build ? 'Build again' : 'Build now'}
           </Button>
         )}
         <ToggleButtonGroup exclusive size="small" value={choice} onChange={(_, v: Decision | null) => void decide(v)} sx={segments} aria-label={`Decide on ${proposal.title}`}>

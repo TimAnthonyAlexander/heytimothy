@@ -8,6 +8,7 @@ import { runRole } from "./roles/runner.ts";
 import { FreezeError, type Decision, type FreezeService } from "./freeze.ts";
 import { SettingsError, type SettingsService } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
+import { WorkError, type WorkService } from "./work.ts";
 
 export const ENGINE_VERSION = "0.3.0";
 
@@ -22,6 +23,7 @@ export interface EngineDeps {
     readonly store: Store;
     readonly freeze: FreezeService;
     readonly builds: BuildService;
+    readonly work: WorkService;
     readonly token: string;
 }
 
@@ -169,8 +171,23 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
     }
     const toRework = pathname.match(/^\/proposals\/(\d+)\/rework$/);
     if (m === "POST" && toRework) return rework(req, Number(toRework[1]), deps);
-    const toBuild = pathname.match(/^\/proposals\/(\d+)\/build$/);
-    if (m === "POST" && toBuild) return json(req, 202, { build: await deps.builds.start(Number(toBuild[1]), { manual: true }) });
+
+    if (pathname === "/now" && m === "GET") return json(req, 200, await deps.work.now());
+    if (m === "POST" && pathname === "/now/start") {
+        const { kind } = await readBody(req);
+        if (kind !== "work" && kind !== "dream") throw new BadRequest("kind_invalid");
+        await deps.work.start(kind);
+        return json(req, 200, await deps.work.now());
+    }
+    if (m === "POST" && pathname === "/now/stop") {
+        deps.work.stop();
+        return json(req, 200, await deps.work.now());
+    }
+    const retry = pathname.match(/^\/builds\/(\d+)\/retry$/);
+    if (m === "POST" && retry) {
+        deps.work.retry(Number(retry[1]));
+        return json(req, 200, await deps.work.now());
+    }
 
     if (pathname === "/projects") {
         if (m === "GET") return json(req, 200, { projects: deps.store.listProjects() });
@@ -220,6 +237,7 @@ export const handle = async (req: Request, deps: EngineDeps): Promise<Response> 
         if (e instanceof SettingsError) return json(req, 400, { error: "setting_invalid", detail: e.message });
         if (e instanceof FreezeError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         if (e instanceof BuildError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
+        if (e instanceof WorkError) return json(req, 409, { error: e.code, detail: e.message });
         throw e;
     }
 };

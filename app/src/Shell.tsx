@@ -1,9 +1,11 @@
 import { useState, type ElementType } from 'react'
 import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material'
-import { ChevronRight, MessageCircle, Plus, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
+import { Activity, ChevronRight, MessageCircle, Plus, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
 import { NavLink, Outlet, useMatches } from 'react-router'
 import { CreateProject } from './CreateProject'
 import { useEngineHealth } from './engine'
+import { useNow } from './now'
+import { nowLine } from './NowPage'
 import { useProjects } from './projects'
 import { TalkPanel } from './Talk'
 import { itemSx } from './ui/item'
@@ -33,6 +35,7 @@ export type RouteHandle = { title: string } | { project: true }
 type NavItem = { to: string; label: string; icon: ElementType }
 
 const TOP: NavItem[] = [
+  { to: '/now', label: 'Now', icon: Activity },
   { to: '/freeze', label: 'Weekly freeze', icon: Snowflake },
   { to: '/presentation', label: 'Presentation', icon: Presentation },
 ]
@@ -67,18 +70,23 @@ function GroupLabel({ children }: { children: string }) {
   )
 }
 
-function EngineStatus() {
+/** What Timothy is doing, on every page; a problem with the engine or dario shows instead */
+function NowStatus() {
   const { health, error } = useEngineHealth()
-  const [text, ok] = error
-    ? [error, false]
+  const { now } = useNow()
+  const busy = now !== undefined && now.doing.kind !== 'idle'
+  const [text, dot] = error
+    ? [error, 'primary.main']
     : !health
-      ? ['Starting…', true]
-      : health.dario.ok
-        ? [`Ready · dario ${health.dario.version ?? ''}`.trim(), true]
-        : [`dario ${health.dario.detail ?? 'not running'}`, false]
+      ? ['Starting…', 'text.disabled']
+      : !health.dario.ok
+        ? [`dario ${health.dario.detail ?? 'not running'}`, 'primary.main']
+        : now
+          ? [nowLine(now).title, busy ? 'success.main' : 'text.disabled']
+          : ['Ready', 'text.disabled']
   return (
     <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 1, minHeight: 30 }}>
-      <Box aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, bgcolor: ok ? (health ? 'success.main' : 'text.disabled') : 'primary.main' }} />
+      <Box aria-hidden sx={{ width: 7, height: 7, borderRadius: '50%', flexShrink: 0, bgcolor: dot }} />
       <Typography variant="body2" color="textSecondary" noWrap title={text}>
         {text}
       </Typography>
@@ -144,7 +152,7 @@ function Sidebar() {
       </Typography>
 
       <Box sx={{ borderTop: '1px solid var(--ui-hairline)', pt: 1 }}>
-        <EngineStatus />
+        <NowStatus />
       </Box>
     </Box>
   )

@@ -61,12 +61,21 @@ export class BuildService {
         private readonly runYe: YeRunner,
     ) {}
 
-    /** Checks it may build and returns at once; Ye runs in the background */
-    async start(proposalId: number, opts: { readonly manual: boolean }): Promise<Build> {
+    /** Why this proposal can't be built now, or null when it can; starts nothing */
+    async check(proposalId: number): Promise<string | null> {
+        try {
+            await this.preflight(proposalId, { manual: true });
+            return null;
+        } catch (e) {
+            if (e instanceof BuildError) return e.message;
+            throw e;
+        }
+    }
+
+    private async preflight(proposalId: number, opts: { readonly manual: boolean }) {
         const proposal = this.store.getProposal(proposalId);
         if (!proposal) throw new BuildError("No such proposal.", "not_found");
         if (proposal.status !== "go") throw new BuildError("Only proposals you said Go to are built.", "not_go");
-        if (this.current) throw new BuildError("Timothy is already building something.", "busy");
         const project = this.store.getProject(proposal.projectId)!;
         const settings = this.config.effective(project.id);
 
@@ -83,6 +92,13 @@ export class BuildService {
             }
             before.push({ repo, branch, head: await gitOk(repo, ["rev-parse", "HEAD"]), branches: await localBranches(repo) });
         }
+        return { proposal, project, settings, before };
+    }
+
+    /** Checks it may build and returns at once; Ye runs in the background */
+    async start(proposalId: number, opts: { readonly manual: boolean }): Promise<Build> {
+        if (this.current) throw new BuildError("Timothy is already building something.", "busy");
+        const { proposal, project, settings, before } = await this.preflight(proposalId, opts);
 
         const branch = branchFor(settings.build.branchName, proposal);
         const { model, effort } = settings.models.implementor;

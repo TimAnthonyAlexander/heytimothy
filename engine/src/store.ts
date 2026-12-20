@@ -105,6 +105,8 @@ const MIGRATIONS: readonly string[] = [
         input_tokens INTEGER NOT NULL DEFAULT 0,
         output_tokens INTEGER NOT NULL DEFAULT 0
     )`,
+    // A failed build you sent back to the queue with Try again
+    `ALTER TABLE build ADD COLUMN requeued INTEGER NOT NULL DEFAULT 0`,
 ];
 
 export type ProposalKind = "fix" | "feature" | "business";
@@ -199,6 +201,7 @@ export interface Build extends NewBuild {
     readonly turns: number;
     readonly inputTokens: number;
     readonly outputTokens: number;
+    readonly requeued: boolean;
 }
 
 export interface BuildResult {
@@ -230,6 +233,7 @@ const toBuild = (r: Record<string, unknown>): Build => ({
     turns: r.turns as number,
     inputTokens: r.input_tokens as number,
     outputTokens: r.output_tokens as number,
+    requeued: r.requeued === 1,
 });
 
 const now = (): string => new Date().toISOString();
@@ -588,6 +592,25 @@ export class Store {
 
     builds(projectId: number, limit = 20): Build[] {
         return (this.db.query("SELECT * FROM build WHERE project_id = $projectId ORDER BY id DESC LIMIT $limit").all({ projectId, limit }) as Record<string, unknown>[]).map(toBuild);
+    }
+
+    /** Each proposal's newest build */
+    latestBuilds(): Build[] {
+        return (this.db.query("SELECT * FROM build WHERE id IN (SELECT MAX(id) FROM build GROUP BY proposal_id) ORDER BY id").all() as Record<string, unknown>[]).map(toBuild);
+    }
+
+    runningBuild(): Build | null {
+        const row = this.db.query("SELECT * FROM build WHERE status = 'running' ORDER BY id DESC LIMIT 1").get() as Record<string, unknown> | null;
+        return row ? toBuild(row) : null;
+    }
+
+    runningDreams(): DreamRun[] {
+        return (this.db.query(`SELECT ${DREAM_RUN_COLUMNS} FROM dream_run WHERE status = 'running' ORDER BY id`).all() as Record<string, unknown>[]).map(toDreamRun);
+    }
+
+    /** Sends a failed build's proposal back to the queue; false when it isn't a failed build */
+    requeueBuild(id: number): boolean {
+        return this.db.query("UPDATE build SET requeued = 1 WHERE id = $id AND status = 'failed'").run({ id }).changes > 0;
     }
 
     // A build left 'running' by an engine that stopped mid-build never finishes on its own

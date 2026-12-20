@@ -6,6 +6,7 @@ import { ProposalRow } from './ProposalRow'
 import { QuietSelect } from './ui/fields'
 import { itemSx } from './ui/item'
 import { Mark } from './ui/Mark'
+import { When } from './ui/When'
 
 const BARS: { value: Bar; label: string }[] = [
   { value: 'nothing', label: 'Nothing without me' },
@@ -14,12 +15,25 @@ const BARS: { value: Bar; label: string }[] = [
   { value: 'anything', label: "Anything that doesn't break things" },
 ]
 
-const when = (iso: string) => {
-  const d = new Date(iso)
-  const days = Math.round((d.getTime() - Date.now()) / 86_400_000)
-  const day = d.toLocaleDateString(undefined, { weekday: 'long' })
-  const time = d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
-  return days <= 0 ? `today at ${time}` : days === 1 ? `tomorrow at ${time}` : `${day} at ${time}`
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** What came of the freeze that closed this past week */
+function LastFreeze({ last }: { last: NonNullable<FreezeOverview['last']> }) {
+  const counts = [
+    last.go > 0 && `${last.go} went ahead`,
+    last.waiting > 0 && plural(last.waiting, 'waits for the next freeze', 'wait for the next freeze'),
+    last.vetoed > 0 && `${last.vetoed} vetoed`,
+  ].filter(Boolean)
+  return (
+    <>
+      This week's freeze is done. {last.closedBy === 'you' ? 'You closed it' : 'It closed'} <When iso={last.closedAt!} />.
+      {counts.length > 0 && (
+        <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>
+          {counts.join(', ')}.
+        </Box>
+      )}
+    </>
+  )
 }
 
 function UrgentBanner({ items, projects, onChange }: { items: Proposal[]; projects: FreezeOverview['projects']; onChange: () => void }) {
@@ -83,11 +97,23 @@ export function FreezePage() {
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
           <Box sx={{ flex: 1 }}>
             <Typography variant="h1">{open ? 'The freeze is open' : 'Weekly freeze'}</Typography>
-            <Typography color="textSecondary" sx={{ mt: 0.5, maxWidth: 620 }}>
-              {open
-                ? `Nothing new starts until you close it, or until it closes by itself ${when(open.closesAt)}. What you leave open goes ahead if it's within its project's bar.`
-                : `The next freeze opens ${when(data.nextAt!)}. You can decide on proposals any time before that.`}
-            </Typography>
+            {open ? (
+              <Typography color="textSecondary" sx={{ mt: 0.5, maxWidth: 620 }}>
+                Nothing new starts until you close it, or until it closes by itself <When iso={open.closesAt} />. What you leave open goes ahead if it's within
+                its project's bar.
+              </Typography>
+            ) : (
+              <>
+                {data.last && (
+                  <Typography sx={{ mt: 0.5, maxWidth: 620 }}>
+                    <LastFreeze last={data.last} />
+                  </Typography>
+                )}
+                <Typography color="textSecondary" sx={{ mt: data.last ? 1.5 : 0.5, maxWidth: 620 }}>
+                  The next freeze opens <When iso={data.nextAt!} />. You can decide on proposals any time before that.
+                </Typography>
+              </>
+            )}
           </Box>
           <Button variant="text" color="inherit" onClick={act(engine.postponeFreeze)}>
             {open ? 'Keep it open a day' : 'Postpone a day'}

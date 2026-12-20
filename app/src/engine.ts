@@ -98,6 +98,8 @@ export type Freeze = { id: number; openedAt: string; closesAt: string; closedAt:
 export type FreezeOverview = {
   freeze: Freeze | null
   nextAt: string | null
+  // The freeze that closed this past week, with what came of it
+  last: (Freeze & { go: number; waiting: number; vetoed: number }) | null
   projects: { project: Project; bar: Bar; waiting: Proposal[]; decided: Proposal[] }[]
   urgent: Proposal[]
 }
@@ -119,6 +121,22 @@ export type Build = {
 }
 
 export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: DreamRun[]; builds: Build[] }
+
+export type WorkKind = 'work' | 'dream'
+
+export type Now = {
+  doing:
+    | { kind: 'idle' }
+    | { kind: 'freeze'; closesAt: string }
+    | { kind: 'building'; project: string; title: string; since: string; branch: string }
+    | { kind: 'dreaming'; projects: string[] }
+  session: { kind: WorkKind; stopping: boolean } | null
+  nextFreezeAt: string | null
+  queue: { proposal: Proposal; project: string; blocked: string | null }[]
+  failed: { proposal: Proposal; project: string; build: Build }[]
+  urgent: { proposal: Proposal; project: string }[]
+  button: { action: WorkKind | 'stop'; count: number; disabled: string | null }
+}
 
 export type SettingValue = string | number | boolean
 
@@ -163,7 +181,10 @@ export const engine = {
   dream: (id: number) => request<{ dream: DreamRun }>(`/projects/${id}/dreams`, { method: 'POST' }).then((r) => r.dream),
   rework: (proposalId: number, feedback: string) =>
     request<{ proposal: Proposal }>(`/proposals/${proposalId}/rework`, { method: 'POST', body: JSON.stringify({ feedback }) }).then((r) => r.proposal),
-  build: (proposalId: number) => request<{ build: Build }>(`/proposals/${proposalId}/build`, post).then((r) => r.build),
+  now: () => request<Now>('/now'),
+  startWork: (kind: WorkKind) => request<Now>('/now/start', { method: 'POST', body: JSON.stringify({ kind }) }),
+  stopWork: () => request<Now>('/now/stop', post),
+  retryBuild: (buildId: number) => request<Now>(`/builds/${buildId}/retry`, post),
 }
 
 /** The engine's health, asked at mount and every 30 s */

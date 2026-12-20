@@ -4,6 +4,7 @@ import { CssBaseline, ThemeProvider } from '@mui/material'
 import { createHashRouter, Navigate, RouterProvider } from 'react-router'
 import '@fontsource-variable/inter'
 import { FreezePage } from './FreezePage'
+import { NowPage } from './NowPage'
 import { ProjectLayout } from './ProjectLayout'
 import { ProjectPage } from './ProjectPage'
 import { ProjectSettingsPage } from './ProjectSettings'
@@ -22,7 +23,8 @@ const router = createHashRouter([
   {
     element: <Shell />,
     children: [
-      { index: true, element: <Navigate to="/freeze" replace /> },
+      { index: true, element: <Navigate to="/now" replace /> },
+      { path: 'now', element: <NowPage />, handle: { title: 'Now' } satisfies RouteHandle },
       { path: 'freeze', element: <FreezePage />, handle: { title: 'Weekly freeze' } satisfies RouteHandle },
       { path: 'presentation', ...page('Presentation', "This week's presentation shows up here once Timothy has built something.") },
       { path: 'money', ...page('Money', "Your projects' allowances and what Timothy spent show up here.") },
@@ -36,7 +38,7 @@ const router = createHashRouter([
           { path: 'settings', element: <ProjectSettingsPage />, handle: { title: 'Settings' } satisfies RouteHandle },
         ],
       },
-      { path: '*', element: <Navigate to="/freeze" replace /> },
+      { path: '*', element: <Navigate to="/now" replace /> },
     ],
   },
 ])

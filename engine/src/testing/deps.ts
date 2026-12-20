@@ -6,6 +6,7 @@ import { FreezeService } from "../freeze.ts";
 import type { EngineDeps } from "../server.ts";
 import { SettingsService } from "../settings.ts";
 import { Store } from "../store.ts";
+import { WorkService } from "../work.ts";
 import type { YeRunner } from "../ye.ts";
 
 const noYe: YeRunner = async () => ({ ok: false, result: "", error: "No Ye in tests.", turns: 0, inputTokens: 0, outputTokens: 0 });
@@ -16,5 +17,7 @@ export function testDeps(central: Record<string, unknown> = {}, token = "t", ye:
     writeFileSync(settingsFile, JSON.stringify(central));
     const store = new Store(":memory:");
     const config = new SettingsService(settingsFile, store);
-    return { store, config, freeze: new FreezeService(store, config), builds: new BuildService(store, config, ye), token, settingsFile };
+    const freeze = new FreezeService(store, config);
+    const builds = new BuildService(store, config, ye);
+    return { store, config, freeze, builds, work: new WorkService(store, config, freeze, builds), token, settingsFile };
 }

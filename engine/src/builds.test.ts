@@ -1,34 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { $ } from "bun";
 import { branchFor, buildPrompt } from "./builds.ts";
 import { DEFAULT_BUILD_INSTRUCTIONS } from "./config/registry.ts";
-import { handle } from "./server.ts";
 import { Store } from "./store.ts";
 import { testDeps } from "./testing/deps.ts";
+import { branchCommitReturn, makeRepo, sh } from "./testing/repo.ts";
 import { parseSummary, type YeJob, type YeOutcome, type YeRunner } from "./ye.ts";
 
 const done = (result = "Built it."): YeOutcome => ({ ok: true, result, sessionId: "s1", turns: 3, inputTokens: 100, outputTokens: 20 });
-
-/** A repo on main with one commit, pushed to a bare remote */
-async function makeRepo(): Promise<string> {
-    // The real path: git reports /private/var on macOS, not the /var symlink
-    const dir = realpathSync(mkdtempSync(join(tmpdir(), "heytimothy-build-")));
-    const repo = join(dir, "repo");
-    await $`git init -q --bare ${join(dir, "remote.git")} && git init -q -b main ${repo}`.quiet();
-    await $`git config user.email t@t && git config user.name T && git config commit.gpgsign false`.cwd(repo).quiet();
-    writeFileSync(join(repo, "app.ts"), "export const a = 1;\n");
-    await $`git add -A && git commit -qm init && git remote add origin ${join(dir, "remote.git")} && git push -q origin main`.cwd(repo).quiet();
-    return repo;
-}
-
-const sh = (cwd: string, cmd: string) => $`sh -c ${cmd}`.cwd(cwd).quiet();
-
-// What a well-behaved Ye does in one repo
-const branchCommitReturn = (repo: string, branch: string, file = "wish.ts") =>
-    sh(repo, `git switch -qc ${branch} && echo 'export const w = 1;' > ${file} && git add -A && git commit -qm work && git switch -q main`);
 
 function setup(ye: YeRunner, codeFolders: string[]) {
     const deps = testDeps({}, "t", ye);
@@ -142,7 +123,9 @@ describe("builds", () => {
 
         writeFileSync(join(repo, "mine.ts"), "mine");
         await expect(deps.builds.start(proposal.id, { manual: true })).rejects.toMatchObject({ code: "dirty" });
+        expect(await deps.builds.check(proposal.id)).toBe(`${repo} has uncommitted changes. Commit or stash them first.`);
         await sh(repo, "rm mine.ts");
+        expect(await deps.builds.check(proposal.id)).toBeNull();
 
         await expect(deps.builds.start(proposal.id, { manual: false })).rejects.toMatchObject({ code: "recently_used" });
 
@@ -167,21 +150,6 @@ describe("builds", () => {
         const b = store.startBuild({ proposalId: store.proposals(p.id)[0]!.id, projectId: p.id, branch: "timothy/1-t", model: "m" });
         store.failInterruptedBuilds();
         expect(store.getBuild(b.id)).toMatchObject({ status: "failed", error: "The engine stopped during this build." });
-    });
-
-    test("over the API: 202 with the build, 409 when a repo is dirty, builds on the project", async () => {
-        const repo = await makeRepo();
-        const { deps, proposal, project } = setup(async () => done(), [repo]);
-        const call = (path: string, method = "GET") => handle(new Request(`http://127.0.0.1${path}`, { method, headers: { authorization: "Bearer t" } }), deps);
-        writeFileSync(join(repo, "mine.ts"), "mine");
-        const refused = await call(`/proposals/${proposal.id}/build`, "POST");
-        expect(refused.status).toBe(409);
-        expect(((await refused.json()) as { error: string }).error).toBe("dirty");
-        await sh(repo, "rm mine.ts");
-        expect((await call(`/proposals/${proposal.id}/build`, "POST")).status).toBe(202);
-        await deps.builds.settled();
-        const body = (await (await call(`/projects/${project.id}`)).json()) as { builds: { status: string }[] };
-        expect(body.builds).toHaveLength(1);
     });
 });
 

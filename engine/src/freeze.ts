@@ -137,8 +137,22 @@ export class FreezeService {
         return {
             freeze: open,
             nextAt: open ? null : this.nextAt(now).toISOString(),
+            last: open ? null : this.lastClosed(now),
             projects,
             urgent: waiting.filter((p) => p.urgent && p.status === "open"),
+        };
+    }
+
+    /** The freeze that closed this past week, with what came of it */
+    private lastClosed(now: Date) {
+        const last = this.store.lastFreeze();
+        if (!last?.closedAt || now.getTime() - new Date(last.closedAt).getTime() > 7 * DAY) return null;
+        const decided = this.store.proposalsDecidedSince(last.openedAt);
+        return {
+            ...last,
+            go: decided.filter((p) => p.status === "go").length,
+            waiting: this.store.proposalsWithStatus(["deferred"]).length,
+            vetoed: decided.filter((p) => p.status === "vetoed").length,
         };
     }
 }
