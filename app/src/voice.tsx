@@ -97,7 +97,7 @@ export function speak(state: Now, at = Date.now()): Speech {
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** What the ideas are, by kind: "2 fixes and 3 features" */
-function kinds(ideas: readonly { kind: string }[]): string {
+export function kinds(ideas: readonly { kind: string }[]): string {
   const parts = [
     ['fix', 'fix', 'fixes'],
     ['feature', 'feature', 'features'],
@@ -158,6 +158,12 @@ function cameBack(state: Now): Speech | null {
     return { line: "That's all of them.", detail: `${names(parts)}.`, focus: dreams[dreams.length - 1]!.projectId, act: done }
   }
   return null
+}
+
+/** How long ago, as you'd say it: "just now", "5 minutes ago", "yesterday", "4 days ago" */
+export function timeAgo(iso: string, at = Date.now()): string {
+  const days = daysSince(iso, at)
+  return days === 0 ? minutesAgo(iso, at) : days === 1 ? 'yesterday' : `${days} days ago`
 }
 
 const shortPath = (text: string) => text.replace(/\/(Users|private\/tmp)\/[^/\s]+/g, '~')

@@ -164,7 +164,7 @@ export function CreateProject({ onClose }: { onClose: () => void }) {
           </Section>
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, px: 3, py: 1.5, borderTop: '1px solid var(--ui-hairline)' }}>
-          <Typography variant="body2" color={error ? 'primary' : 'textSecondary'} role={error ? 'alert' : undefined}>
+          <Typography variant="body2" color={error ? 'error' : 'textSecondary'} role={error ? 'alert' : undefined}>
             {error ?? 'Everything but the name is optional. Esc to close'}
           </Typography>
           <Button type="submit" variant="contained" disabled={!name.trim() || saving}>

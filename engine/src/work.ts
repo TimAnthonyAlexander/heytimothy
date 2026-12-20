@@ -23,6 +23,8 @@ export class WorkError extends Error {
 interface Session {
     readonly kind: WorkKind;
     stopping: boolean;
+    // A dream about one project you asked for by hand runs even during a freeze
+    readonly duringFreeze: boolean;
     // Proposals this session already built or tried
     readonly tried: Set<number>;
 }
@@ -120,14 +122,15 @@ export class WorkService {
     /** Builds the queue, or dreams about every project (or only `projectId`) */
     async start(kind: WorkKind, projectId?: number): Promise<void> {
         if (this.session) throw new WorkError("Timothy is already working.", "busy");
-        if (this.store.openFreeze()) throw new WorkError("Close the freeze first.", "freeze_open");
+        const duringFreeze = kind === "dream" && projectId !== undefined;
+        if (this.store.openFreeze() && !duringFreeze) throw new WorkError("Close the freeze first.", "freeze_open");
         if (kind === "work" && (await this.runnable()).length === 0) throw new WorkError("Nothing is ready to build.", "nothing_to_do");
         const dreams = this.dreamable().filter((p) => projectId === undefined || p.id === projectId);
         if (kind === "dream" && dreams.length === 0) throw new WorkError("There's no folder to read.", "nothing_to_do");
         // Checked again for real when its turn comes
         this.checked.clear();
 
-        const session: Session = { kind, stopping: false, tried: new Set() };
+        const session: Session = { kind, stopping: false, duringFreeze, tried: new Set() };
         this.session = session;
         this.running = (kind === "work" ? this.work(session) : this.dream(session, dreams))
             .catch((e: Error) => console.error(`Work session failed: ${e.message}`))
@@ -148,7 +151,7 @@ export class WorkService {
     }
 
     private goOn(s: Session): boolean {
-        return !s.stopping && !this.store.openFreeze();
+        return !s.stopping && (s.duringFreeze || !this.store.openFreeze());
     }
 
     private async work(s: Session): Promise<void> {

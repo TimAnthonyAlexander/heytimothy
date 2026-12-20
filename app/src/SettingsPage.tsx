@@ -20,7 +20,7 @@ export function SettingsPage() {
           These apply to every project. A project can set some of them differently on its own settings.
         </Typography>
         {error && (
-          <Typography color="primary" role="alert" sx={{ mt: 3 }}>
+          <Typography color="error" role="alert" sx={{ mt: 3 }}>
             {error}
           </Typography>
         )}

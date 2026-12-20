@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Box, IconButton, InputBase, Typography } from '@mui/material'
 import { ArrowUp, X } from 'lucide-react'
 import { engine } from './engine'
+import { Presence } from './ui/Presence'
 
 export const TALK_WIDTH = 380
 
@@ -56,7 +57,9 @@ export function TalkPanel({ onClose }: { onClose: () => void }) {
         overflow: 'hidden',
       }}
     >
-      <Box sx={{ display: 'flex', alignItems: 'center', px: 2, height: 44, flexShrink: 0, borderBottom: '1px solid var(--ui-hairline)' }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, px: 2, height: 44, flexShrink: 0, borderBottom: '1px solid var(--ui-hairline)' }}>
+        {/* His eye wanders while he works out an answer */}
+        <Presence mood={busy ? 'dreaming' : 'idle'} size={20} look={{ x: 1, y: 0.2 }} />
         <Typography component="h2" sx={{ fontSize: '0.875rem', fontWeight: 550, flex: 1 }}>
           Timothy
         </Typography>
@@ -77,7 +80,7 @@ export function TalkPanel({ onClose }: { onClose: () => void }) {
               {line.text}
             </Box>
           ) : (
-            <Typography key={i} role={line.failed ? 'alert' : undefined} sx={{ whiteSpace: 'pre-wrap', color: line.failed ? 'primary.main' : 'text.primary' }}>
+            <Typography key={i} role={line.failed ? 'alert' : undefined} sx={{ whiteSpace: 'pre-wrap', color: line.failed ? 'error.main' : 'text.primary' }}>
               {line.text}
             </Typography>
           ),

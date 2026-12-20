@@ -230,6 +230,14 @@ describe("start dreaming", () => {
         expect(deps.store.proposals(other.id).map((p) => p.title)).toEqual(["Only idea"]);
         expect(deps.store.dreamRuns(one.id)).toEqual([]);
         expect((await call(deps, "/now/start", { kind: "dream", projectId: 999 })).status).toBe(409);
+
+        // During a freeze too: a dream about one project you asked for by hand still runs
+        deps.freeze.open();
+        dario.play([submit("Freeze idea")]);
+        expect((await call(deps, "/now/start", { kind: "dream", projectId: one.id })).status).toBe(200);
+        await deps.work.settled();
+        expect(deps.store.proposals(one.id).map((p) => p.title)).toEqual(["Freeze idea"]);
+        expect((await call(deps, "/now/start", { kind: "dream" })).status).toBe(409);
     });
 
     test("a project whose last dream failed waits on you, until a dream about it works", async () => {

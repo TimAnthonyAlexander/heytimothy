@@ -45,7 +45,7 @@ function Details({ project, onSaved }: { project: Project; onSaved: (p: Project)
   }
 
   const status = error ? (
-    <Typography variant="body2" color="primary" role="alert" sx={{ mt: 0.5 }}>
+    <Typography variant="body2" color="error" role="alert" sx={{ mt: 0.5 }}>
       {error}
     </Typography>
   ) : (
@@ -149,7 +149,7 @@ export function ProjectSettingsPage() {
   return (
     <Box sx={{ maxWidth: 640 }}>
       {error && (
-        <Typography color="primary" role="alert" sx={{ mt: 3 }}>
+        <Typography color="error" role="alert" sx={{ mt: 3 }}>
           {error}
         </Typography>
       )}

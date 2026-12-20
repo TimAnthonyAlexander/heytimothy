@@ -201,6 +201,13 @@ Suggestions and observations from the assistant during the first brainstorm (202
 - Stop finishes the current build or dream, then ends. A freeze opening mid-session ends it the same way.
 - Accent `#2350b8` (from the orbit mock) and the system font everywhere, replacing the orange and Inter.
 - A failed or thrown-away dream is costly (an Opus dream is ~25 turns): the harness should never throw finished work away over a format detail, and never fail silently.
+- When a dream or build finishes, the Now page says what he came back with ("I'm back from Ollie with 2 ideas."), the ideas come in one by one with Go / Defer / Veto, and it stays until you say Done (or 3 days pass).
+
+### Freeze and project pages, as built (assistant's choices, not confirmed)
+- The freeze page is a walkthrough: "Go through them" shows one idea at a time, big, with what happens if you leave it (from the project's bar), and Go / Defer / Veto (G, D, V; arrows skip and go back), Change, Stop here. It ends with "That's everything." and the counts; during a freeze, with Close the freeze. During a freeze it goes through everything waiting (deferred ones again too); outside, only undecided ideas.
+- The project page: his line about the project, the live trail while he works there, then Waiting for you, Built (with the branch and Ye's summary), Going ahead, and earlier deferred or vetoed ideas folded away. Dreaming from it goes through the work session, and a dream about one project you start by hand runs during a freeze too.
+- One idea row everywhere (`app/src/IdeaRow.tsx`), with Change, Undo and a build's status.
+- Errors show in the error red; the blue accent is only for actions.
 
 ### Code observations (2026-12-20, may be outdated)
 - Ye's agent loop (`~/ye/src/pipeline`) doesn't import the TUI. It emits an event stream; approvals are events with reply callbacks. `ye -p` (headless) and subagents already run the same loop without the TUI.

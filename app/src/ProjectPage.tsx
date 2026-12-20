@@ -1,134 +1,255 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Box, Button, Typography } from '@mui/material'
-import { FileText, Folder, Moon, Users } from 'lucide-react'
-import { useParams } from 'react-router'
-import { engine, type DreamRun, type ProjectPage as Page } from './engine'
-import { ProposalRow } from './ProposalRow'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Box, ButtonBase, Typography } from '@mui/material'
+import { keyframes } from '@emotion/react'
+import { useNavigate, useParams } from 'react-router'
+import { engine, type Build, type ProjectPage as Page, type Proposal } from './engine'
+import { IdeaRow } from './IdeaRow'
+import { setNow, useNow } from './now'
 import { EmptyState } from './ui/EmptyState'
+import { Lyrics } from './ui/Lyrics'
+import { Presence, type Mood } from './ui/Presence'
+import { dreamFailedLine, kinds, timeAgo } from './voice'
+
+// A project as Timothy sees it: what he says about it, what he's doing in it right now,
+// the ideas waiting for you, what he built, and what was decided before.
+
+const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const settle = keyframes`
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+`
+const calm = { '@media (prefers-reduced-motion: reduce)': { animation: 'none', transition: 'none' } }
+const DAY = 86_400_000
+const QUIET_DAYS = 7
 
 const shortPath = (path: string) => path.replace(/^\/Users\/[^/]+/, '~')
 
-const timeAgo = (iso: string) => {
-  const minutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000)
-  if (minutes < 1) return 'just now'
-  if (minutes < 60) return `${minutes} min ago`
-  const hours = Math.round(minutes / 60)
-  if (hours < 24) return `${hours} h ago`
-  return new Date(iso).toLocaleDateString()
-}
-
-function Facts({ page }: { page: Page }) {
-  const { project } = page
-  const rows: { icon: typeof Folder; label: string; value: string }[] = [
-    { icon: Folder, label: 'Code', value: project.codeFolders.map(shortPath).join(', ') || 'None' },
-    { icon: FileText, label: 'Documents', value: project.docFolders.map(shortPath).join(', ') || 'None' },
-    { icon: Users, label: 'People', value: project.people.join(', ') || 'Just you' },
-  ]
+function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Box sx={{ mt: 3 }}>
-      {rows.map(({ icon: Icon, label, value }) => (
-        <Box key={label} sx={{ display: 'flex', alignItems: 'center', gap: 1, minHeight: 32, '& svg': { color: 'text.secondary', flexShrink: 0 } }}>
-          <Icon size={16} aria-hidden />
-          <Typography color="textSecondary" sx={{ width: 96, flexShrink: 0 }}>
-            {label}
-          </Typography>
-          <Typography noWrap title={value}>
-            {value}
-          </Typography>
-        </Box>
-      ))}
+    <Box sx={{ mt: 6 }}>
+      <Typography variant="body2" color="textSecondary" sx={{ mb: 0.5 }}>
+        {title}
+      </Typography>
+      {children}
     </Box>
   )
 }
 
-function DreamStatus({ run }: { run: DreamRun }) {
-  if (run.status === 'running') return <Typography color="textSecondary">Timothy is dreaming about this project…</Typography>
-  if (run.status === 'failed')
-    return (
-      <Typography color="primary" role="alert">
-        The last dream failed: {run.error}
-      </Typography>
-    )
-  const tokens = Math.round((run.inputTokens + run.outputTokens) / 1000)
+function Pill({ children, quiet, disabled, onClick }: { children: ReactNode; quiet?: boolean; disabled?: boolean; onClick: () => void }) {
   return (
-    <Typography color="textSecondary">
-      Last dream {timeAgo(run.finishedAt ?? run.startedAt)} · {run.turns} steps · {tokens}k tokens
-    </Typography>
+    <ButtonBase
+      disabled={disabled}
+      onClick={onClick}
+      sx={{
+        height: 38,
+        px: 2.25,
+        borderRadius: 19,
+        fontSize: '0.875rem',
+        fontWeight: 550,
+        bgcolor: quiet ? 'color-mix(in srgb, var(--mui-palette-primary-main) 10%, transparent)' : 'primary.main',
+        color: quiet ? 'primary.main' : 'primary.contrastText',
+        '&:hover': { bgcolor: quiet ? 'color-mix(in srgb, var(--mui-palette-primary-main) 16%, transparent)' : 'primary.dark' },
+        '&.Mui-disabled': { opacity: 0.5 },
+      }}
+    >
+      {children}
+    </ButtonBase>
   )
 }
 
 export function ProjectPage() {
   const id = Number(useParams().id)
+  const navigate = useNavigate()
+  const { now } = useNow()
   const [page, setPage] = useState<Page | null>(null)
   const [error, setError] = useState<string>()
-  const [starting, setStarting] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [earlier, setEarlier] = useState(false)
+  // What was there when the page opened: later dreams' ideas and later steps arrive
+  const knownRuns = useRef<Set<number> | null>(null)
+  const firstStep = useRef<number | undefined>(undefined)
+  const firstLine = useRef<string | undefined>(undefined)
 
   const load = useCallback(() => engine.project(id).then(setPage, (e: Error) => setError(e.message)), [id])
-
   useEffect(() => {
     setPage(null)
     setError(undefined)
+    knownRuns.current = null
+    firstStep.current = undefined
+    firstLine.current = undefined
     void load()
   }, [load])
 
-  const dreaming = page?.dreams[0]?.status === 'running'
-  const building = page?.builds.some((b) => b.status === 'running') ?? false
-  // While a dream or build runs, ask again every few seconds until it's done
+  const doing = now?.doing
+  const here = doing?.kind === 'building' ? doing.projectId === id : doing?.kind === 'dreaming' ? doing.projectIds.includes(id) : false
+  // While he works here, look again every few seconds; once he's done, once more for what he brought back
   useEffect(() => {
-    if (!dreaming && !building) return
-    const timer = window.setInterval(load, dreaming ? 2000 : 5000)
-    return () => window.clearInterval(timer)
-  }, [dreaming, building, load])
+    if (!here) return
+    const timer = window.setInterval(load, 3000)
+    return () => {
+      window.clearInterval(timer)
+      void load()
+    }
+  }, [here, load])
 
-  const dream = async () => {
-    setStarting(true)
+  if (error && !page) return <EmptyState title="This project didn't load" text={error} />
+  if (!page || !now) return null
+
+  const { project, proposals, dreams, builds } = page
+  knownRuns.current ??= new Set(dreams.map((d) => d.id))
+  firstStep.current ??= here ? (now.trail[0]?.id ?? 0) : 0
+
+  const latestBuild = new Map<number, Build>()
+  for (const b of builds) if (!latestBuild.has(b.proposalId)) latestBuild.set(b.proposalId, b)
+  const open = proposals.filter((p) => p.status === 'open')
+  const built = proposals.filter((p) => latestBuild.has(p.id) && p.status === 'go')
+  const ahead = proposals.filter((p) => p.status === 'go' && !latestBuild.has(p.id))
+  const before = proposals.filter((p) => p.status === 'deferred' || p.status === 'vetoed')
+  const toTry = built.filter((p) => latestBuild.get(p.id)!.status === 'done')
+  const lastDream = dreams[0]
+  const lastDone = dreams.find((d) => d.status === 'done')
+  const facts = now.projects.find((p) => p.id === id)
+  const canRead = project.codeFolders.length + project.docFolders.length > 0
+  const busyElsewhere = !here && (now.session !== null || doing?.kind === 'building' || doing?.kind === 'dreaming')
+  const elsewhere = doing?.kind === 'building' ? doing.project : doing?.kind === 'dreaming' ? doing.projects.join(' and ') : null
+
+  // What he says about this project
+  let line: string
+  let detail: string | undefined
+  if (here && doing?.kind === 'building') {
+    line = `I'm building ${doing.title} here.`
+    detail = `Started ${timeAgo(doing.since)}, on its own branch.`
+  } else if (here && doing?.kind === 'dreaming') {
+    line = `I'm reading ${project.name} for ideas.`
+    detail = `Started ${timeAgo(doing.since)}.`
+  } else if (!canRead) {
+    line = 'Give me something to read.'
+    detail = 'Add a code or document folder in Settings.'
+  } else if (lastDream?.status === 'failed') {
+    line = dreamFailedLine(project.name, lastDream.error)
+  } else if (lastDone && !knownRuns.current.has(lastDone.id) && proposals.some((p) => p.dreamRunId === lastDone.id)) {
+    // A dream that finished while you watched: what he brought back
+    const back = proposals.filter((p) => p.dreamRunId === lastDone.id)
+    line = `I'm back with ${back.length} ${back.length === 1 ? 'idea' : 'ideas'}.`
+    detail = `${kinds(back)}. Say Go to the ones worth building.`
+  } else if (open.length > 0) {
+    line = `${open.length} ${open.length === 1 ? 'idea waits' : 'ideas wait'} for you.`
+    detail = lastDone?.finishedAt ? `From my dream ${timeAgo(lastDone.finishedAt)}.` : undefined
+  } else if (toTry.length > 0) {
+    line = `${toTry.length} ${toTry.length === 1 ? 'branch is' : 'branches are'} ready to try.`
+    detail = 'Merge what you like.'
+  } else if (!lastDream) {
+    line = `I haven't looked at ${project.name} yet.`
+  } else if (facts?.lastChangeAt && (Date.now() - new Date(facts.lastChangeAt).getTime()) / DAY >= QUIET_DAYS) {
+    line = `Nobody has touched ${project.name} in ${Math.floor((Date.now() - new Date(facts.lastChangeAt).getTime()) / DAY)} days.`
+  } else {
+    line = `I last looked at ${project.name} ${timeAgo(lastDream.startedAt)}.`
+  }
+  firstLine.current ??= line
+
+  const run = async (call: () => Promise<unknown>) => {
+    setBusy(true)
+    setError(undefined)
     try {
-      await engine.dream(id)
+      const out = await call()
+      if (out && typeof out === 'object' && 'doing' in out) setNow(out as typeof now)
       await load()
     } catch (e) {
       setError((e as Error).message)
     } finally {
-      setStarting(false)
+      setBusy(false)
     }
   }
 
-  if (error && !page) return <EmptyState title="This project didn't load" text={error} />
-  if (!page) return null
-
-  const canDream = page.project.codeFolders.length + page.project.docFolders.length > 0
+  const mood: Mood = here ? (doing?.kind === 'building' ? 'building' : 'dreaming') : 'idle'
+  const arriving = (p: Proposal, i: number) => (knownRuns.current!.has(p.dreamRunId) ? null : i)
 
   return (
-    <Box>
-      <Box>
-        <Facts page={page} />
-
-        <Box sx={{ mt: 5, display: 'flex', alignItems: 'center', gap: 2 }}>
-          <Typography variant="h2" sx={{ flex: 1 }}>
-            Proposals
-          </Typography>
-          <Button variant="contained" startIcon={<Moon size={16} />} disabled={!canDream || dreaming || starting} onClick={dream}>
-            {dreaming ? 'Dreaming…' : 'Dream now'}
-          </Button>
-        </Box>
-        <Box sx={{ mt: 0.5, minHeight: 20 }}>
-          {page.dreams[0] ? (
-            <DreamStatus run={page.dreams[0]} />
-          ) : (
-            <Typography color="textSecondary">{canDream ? 'Timothy reads the project and comes back with ideas.' : 'Add a code or document folder so Timothy has something to read.'}</Typography>
+    <Box sx={{ mt: 5 }}>
+      <Box sx={{ display: 'grid', gridTemplateColumns: '56px minmax(0, 1fr)', columnGap: 2.5, alignItems: 'start' }}>
+        <Presence mood={mood} size={56} beat={here ? now.trail[0]?.id : undefined} look={{ x: 1, y: here && mood === 'building' ? 1 : 0.3 }} />
+        <Box>
+          <Box key={line} sx={{ animation: line === firstLine.current ? 'none' : `${settle} 420ms ${EASE_OUT}`, ...calm }}>
+            <Typography component="h2" sx={{ fontSize: '1.5rem', fontWeight: 650, lineHeight: 1.2, letterSpacing: '-0.02em', minHeight: 56, display: 'flex', alignItems: 'center' }}>
+              {line}
+            </Typography>
+            {detail && <Typography sx={{ mt: 0.5, fontSize: '0.9375rem', color: 'text.secondary' }}>{detail}</Typography>}
+          </Box>
+          <Box sx={{ mt: 2.5, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+            {here ? (
+              now.session && (
+                <Pill quiet disabled={busy || now.session.stopping} onClick={() => void run(engine.stopWork)}>
+                  {now.session.stopping ? 'Stopping after this one' : 'Stop after this one'}
+                </Pill>
+              )
+            ) : !canRead ? (
+              <Pill onClick={() => navigate(`/projects/${id}/settings`)}>Add a folder</Pill>
+            ) : (
+              <Pill quiet={open.length > 0} disabled={busy || busyElsewhere} onClick={() => void run(() => engine.startWork('dream', id))}>
+                {lastDream?.status === 'failed' ? 'Try again' : `Dream about ${project.name}`}
+              </Pill>
+            )}
+            {busyElsewhere && elsewhere && <Typography color="textSecondary">I'm busy with {elsewhere} right now.</Typography>}
+          </Box>
+          {error && (
+            <Typography color="error" role="alert" sx={{ mt: 1.5 }}>
+              {error}
+            </Typography>
+          )}
+          {here && now.trail.length > 0 && (
+            <Box sx={{ mt: 3 }}>
+              <Lyrics steps={now.trail} seen={firstStep.current} align="left" />
+            </Box>
           )}
         </Box>
-        {error && page && (
-          <Typography color="primary" role="alert" sx={{ mt: 1 }}>
-            {error}
-          </Typography>
-        )}
-
-        <Box sx={{ mt: 2 }}>
-          {page.proposals.map((p) => (
-            <ProposalRow key={p.id} proposal={p} build={page.builds.find((b) => b.proposalId === p.id)} onChange={() => void load()} />
-          ))}
-        </Box>
       </Box>
+
+      {open.length > 0 && (
+        <Section title="Waiting for you">
+          {open.map((p, i) => (
+            <IdeaRow key={p.id} p={p} arriving={arriving(p, i)} onChange={() => void load()} />
+          ))}
+        </Section>
+      )}
+
+      {built.length > 0 && (
+        <Section title="Built">
+          {built.map((p) => (
+            <IdeaRow key={p.id} p={p} build={latestBuild.get(p.id)} onChange={() => void load()} />
+          ))}
+        </Section>
+      )}
+
+      {ahead.length > 0 && (
+        <Section title="Going ahead">
+          {ahead.map((p) => (
+            <IdeaRow key={p.id} p={p} onChange={() => void load()} />
+          ))}
+        </Section>
+      )}
+
+      {before.length > 0 && (
+        <Box sx={{ mt: 6 }}>
+          <ButtonBase onClick={() => setEarlier((v) => !v)} sx={{ fontSize: '0.75rem', color: 'text.secondary', borderRadius: 1, '&:hover': { color: 'text.primary' } }}>
+            {earlier ? 'Hide' : 'Show'} {before.length} earlier {before.length === 1 ? 'idea' : 'ideas'} you deferred or vetoed
+          </ButtonBase>
+          {earlier && (
+            <Box sx={{ mt: 0.5 }}>
+              {before.map((p) => (
+                <IdeaRow key={p.id} p={p} onChange={() => void load()} />
+              ))}
+            </Box>
+          )}
+        </Box>
+      )}
+
+      <Typography variant="body2" color="textSecondary" sx={{ mt: 8, lineHeight: 1.7 }}>
+        {project.codeFolders.length ? `Code in ${project.codeFolders.map(shortPath).join(', ')}` : 'No code folder'}
+        {project.docFolders.length ? ` · Documents in ${project.docFolders.map(shortPath).join(', ')}` : ''}
+        {` · ${project.people.length ? `With ${project.people.join(', ')}` : 'Just you'}`}
+        {dreams.length > 0 && ` · Dreamt ${dreams.length} ${dreams.length === 1 ? 'time' : 'times'}`}
+        {builds.length > 0 && `, built ${builds.length} ${builds.length === 1 ? 'time' : 'times'}`}
+      </Typography>
     </Box>
   )
 }

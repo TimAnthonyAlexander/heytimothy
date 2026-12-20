@@ -7,17 +7,16 @@ import { useSaved } from './ui/useSaved'
 
 const EFFORT_LABELS: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
 
-const MODEL_LABELS: Record<string, string> = {
-  'claude-opus-5-5': 'Opus 5.5',
-  'claude-sonnet-5-5': 'Sonnet 5.5',
-  'claude-haiku-5-5': 'Haiku 5.5',
-  'claude-opus-5': 'Opus 5',
-  'claude-sonnet-5': 'Sonnet 5',
-  'claude-fable-5-2': 'Fable 5.2',
+/** "claude-haiku-4-5" reads as "Haiku 4.5"; an id of another shape stays as it is */
+export function modelName(id: string): string {
+  const m = id.match(/^claude-([a-z]+)-(\d+)(?:-(\d+))?(\[[a-z0-9]+\])?$/)
+  if (!m) return id
+  const [, family, major, minor] = m
+  return `${family!.charAt(0).toUpperCase()}${family!.slice(1)} ${major}${minor ? `.${minor}` : ''}`
 }
 
 const labelOf = (s: Setting, v: SettingValue) =>
-  (s.kind === 'effort' ? EFFORT_LABELS[String(v)] : s.kind === 'model' ? MODEL_LABELS[String(v)] : s.kind === 'longtext' ? 'the default text' : undefined) ?? String(v)
+  (s.kind === 'effort' ? EFFORT_LABELS[String(v)] : s.kind === 'model' ? modelName(String(v)) : s.kind === 'longtext' ? 'the default text' : undefined) ?? String(v)
 
 type Change = (path: string, value: SettingValue | null) => Promise<void>
 
@@ -87,12 +86,12 @@ function Row({ setting, onChange, inProject }: { setting: Setting; onChange: Cha
   const source = inProject ? (own ? 'Set for this project' : 'From your central settings') : own ? undefined : 'Default'
 
   return (
-    <SettingRow label={setting.label} hint={setting.description} labelFor={id} status={error ? <Box sx={{ mt: 0.5, color: 'primary.main', fontSize: '0.75rem' }} role="alert">{error}</Box> : <SavedHint shown={saved} text="Saved" />}>
+    <SettingRow label={setting.label} hint={setting.description} labelFor={id} status={error ? <Box sx={{ mt: 0.5, color: 'error.main', fontSize: '0.75rem' }} role="alert">{error}</Box> : <SavedHint shown={saved} text="Saved" />}>
       <Control setting={setting} id={id} onChange={(v) => void change(v)} />
       <Box sx={{ mt: 0.5, display: 'flex', gap: 1, alignItems: 'center', fontSize: '0.75rem', color: 'text.secondary', minHeight: 18 }}>
         {source && <span>{source}</span>}
         {own && fallback !== undefined && (
-          <ButtonBase onClick={() => void change(null)} sx={{ fontSize: 'inherit', color: 'text.secondary', textDecoration: 'underline', '&:hover': { color: 'text.primary' } }}>
+          <ButtonBase onClick={() => void change(null)} sx={{ fontSize: 'inherit', fontWeight: 550, color: 'primary.main', borderRadius: 1, '&:hover': { color: 'primary.dark' } }}>
             {inProject ? `Use central (${labelOf(setting, fallback)})` : `Reset to ${labelOf(setting, fallback)}`}
           </ButtonBase>
         )}

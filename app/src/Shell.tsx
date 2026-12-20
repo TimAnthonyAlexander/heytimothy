@@ -74,11 +74,11 @@ function NowStatus() {
   const { health, error } = useEngineHealth()
   const { now } = useNow()
   const [text, dot] = error
-    ? [error, 'primary.main']
+    ? [error, 'error.main']
     : !health
       ? ['Starting…', 'text.disabled']
       : !health.dario.ok
-        ? [`dario ${health.dario.detail ?? 'not running'}`, 'primary.main']
+        ? [`dario ${health.dario.detail ?? 'not running'}`, 'error.main']
         : now
           ? [statusLine(now), isWorking(now) ? 'success.main' : 'text.disabled']
           : ['Ready', 'text.disabled']

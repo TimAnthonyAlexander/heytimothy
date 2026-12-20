@@ -3,9 +3,11 @@ import { Box, ButtonBase, Typography } from '@mui/material'
 import { keyframes } from '@emotion/react'
 import { useNavigate } from 'react-router'
 import { CreateProject } from './CreateProject'
-import { engine, type Decision, type Now, type Proposal } from './engine'
+import { engine, type Now } from './engine'
+import { IdeaRow } from './IdeaRow'
 import { refreshNow, setNow, useNow } from './now'
 import { Orbit } from './Orbit'
+import { Lyrics } from './ui/Lyrics'
 import type { Mood } from './ui/Presence'
 import { When } from './ui/When'
 import { blockedLine, dreamFailedLine, failedLine, shownDreams, speak, type Act } from './voice'
@@ -17,137 +19,7 @@ const arrive = keyframes`
   from { opacity: 0; transform: translateY(6px); }
   to   { opacity: 1; transform: none; }
 `
-const rise = keyframes`
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: none; }
-`
 const calm = { '@media (prefers-reduced-motion: reduce)': { animation: 'none', transition: 'none' } }
-
-const LINE = 28
-const SHOWN = 5
-
-/**
- * What he's doing, like lyrics: the step he's on bright at the bottom, the ones before
- * fading up and away. Only steps that came in while you watched (after `seen`) rise in.
- */
-function Lyrics({ steps, seen }: { steps: Now['trail']; seen: number }) {
-  const shown = steps.slice(0, SHOWN).reverse()
-  return (
-    <Box
-      component="ol"
-      aria-label="What Timothy is doing"
-      aria-live="polite"
-      sx={{
-        listStyle: 'none',
-        m: 0,
-        mt: 4,
-        p: 0,
-        height: LINE * SHOWN,
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'flex-end',
-        textAlign: 'center',
-        overflow: 'hidden',
-        maskImage: 'linear-gradient(to bottom, transparent 0, #000 46%, #000 100%)',
-      }}
-    >
-      {shown.map((s, i) => {
-        const current = i === shown.length - 1
-        return (
-          <Box
-            component="li"
-            key={s.id}
-            sx={{
-              lineHeight: `${LINE}px`,
-              fontSize: '0.9375rem',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              color: current ? 'text.primary' : 'text.disabled',
-              fontWeight: current ? 550 : 400,
-              transition: `color 400ms ${EASE_OUT}`,
-              // The row rises in; the text inside grows when it becomes the current step.
-              // Apart, so the rise's last frame doesn't override the scale and make it jump.
-              animation: s.id > seen ? `${rise} 450ms ${EASE_OUT}` : 'none',
-              '& > span': {
-                display: 'inline-block',
-                maxWidth: '100%',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                verticalAlign: 'top',
-                transform: current ? 'scale(1.1)' : 'none',
-                transition: `transform 400ms ${EASE_OUT}`,
-              },
-              ...calm,
-            }}
-          >
-            <span>{s.text}</span>
-          </Box>
-        )
-      })}
-    </Box>
-  )
-}
-
-const KIND: Record<Proposal['kind'], string> = { fix: 'Fix', feature: 'Feature', business: 'Business' }
-const DECIDED: Partial<Record<Proposal['status'], string>> = { go: 'Going ahead', deferred: 'Waits for later', vetoed: 'Vetoed' }
-
-/**
- * One idea he came back with, and your answer right there. Ideas that arrived while you
- * watched come in one after another (`arriving`, its place in the list).
- */
-function Idea({ p, arriving, onDecide }: { p: Proposal; arriving: number | null; onDecide: (d: Decision) => void }) {
-  const decided = DECIDED[p.status]
-  const answer = (label: string, d: Decision, strong = false) => (
-    <ButtonBase
-      onClick={() => onDecide(d)}
-      sx={{ fontSize: '0.8125rem', fontWeight: strong ? 600 : 500, color: strong ? 'primary.main' : 'text.secondary', px: 0.5, py: 0.5, borderRadius: 1, '&:hover': { color: strong ? 'primary.dark' : 'text.primary' } }}
-    >
-      {label}
-    </ButtonBase>
-  )
-  return (
-    <Box
-      sx={{
-        display: 'flex',
-        alignItems: 'flex-start',
-        gap: 3,
-        py: 1.75,
-        borderTop: '1px solid var(--ui-hairline)',
-        animation: arriving === null ? 'none' : `${rise} 520ms ${EASE_OUT} ${arriving * 110}ms both`,
-        ...calm,
-      }}
-    >
-      <Box sx={{ flex: 1, minWidth: 0, opacity: p.status === 'vetoed' ? 0.5 : 1, transition: 'opacity 300ms' }}>
-        <Typography sx={{ fontSize: '0.875rem', fontWeight: 550, lineHeight: 1.4 }}>
-          {p.title}
-          <Box component="span" sx={{ ml: 1, fontWeight: 400, color: 'text.secondary', fontSize: '0.78rem' }}>
-            {KIND[p.kind]} · {p.size}
-          </Box>
-        </Typography>
-        <Typography color="textSecondary" sx={{ mt: 0.25, fontSize: '0.8125rem', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-          {p.what}
-        </Typography>
-      </Box>
-      <Box sx={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 1.25, pt: 0.25 }}>
-        {decided ? (
-          <>
-            <Typography variant="body2" color="textSecondary">
-              {decided}
-            </Typography>
-            {answer('Undo', 'undo')}
-          </>
-        ) : (
-          <>
-            {answer('Go', 'go', true)}
-            {answer('Defer', 'defer')}
-            {answer('Veto', 'veto')}
-          </>
-        )}
-      </Box>
-    </Box>
-  )
-}
 
 /** One thing he needs from you, said as he'd say it, with its answers right there */
 function Ask({ text, project, answers }: { text: string; project: string; answers: { label: string; quiet?: boolean; run: () => void }[] }) {
@@ -198,7 +70,7 @@ export function NowPage() {
     }
   }
 
-  if (!now) return loadError ? <Typography color="primary" sx={{ p: 5 }}>{loadError}</Typography> : null
+  if (!now) return loadError ? <Typography color="error" sx={{ p: 5 }}>{loadError}</Typography> : null
 
   const speech = speak(now)
   firstLine.current ??= speech.line
@@ -274,7 +146,7 @@ export function NowPage() {
         )}
 
         {now.trail.length > 0 && (
-          <Box sx={{ width: '100%', maxWidth: 560 }}>
+          <Box sx={{ mt: 4, width: '100%', maxWidth: 560 }}>
             <Lyrics steps={now.trail} seen={firstStep.current} />
           </Box>
         )}
@@ -304,7 +176,7 @@ export function NowPage() {
                     </Typography>
                   )}
                   {d.proposals.map((p, i) => (
-                    <Idea key={p.id} p={p} arriving={arriving ? i : null} onDecide={(decision) => void run(() => engine.decide(p.id, decision))} />
+                    <IdeaRow key={p.id} p={p} arriving={arriving ? i : null} onChange={() => void refreshNow()} />
                   ))}
                 </Box>
               )
