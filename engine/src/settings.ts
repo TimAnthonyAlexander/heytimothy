@@ -16,6 +16,12 @@ export interface ModelChoice {
 export interface Settings {
     readonly dario: { readonly baseUrl: string };
     readonly models: { readonly talk: ModelChoice; readonly dreamer: ModelChoice };
+    readonly freeze: {
+        readonly weekday: string;
+        readonly hour: number;
+        readonly autoCloseHours: number;
+        readonly bar: string;
+    };
 }
 
 export type Origin = "default" | "central" | "project";

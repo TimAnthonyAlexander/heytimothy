@@ -2,6 +2,7 @@ import { stat } from "node:fs/promises";
 import { isAbsolute, normalize } from "node:path";
 import { callClaude, darioHealth, DarioError, textOf } from "./dario.ts";
 import { DreamError, startDream } from "./dreams.ts";
+import { FreezeError, type Decision, type FreezeService } from "./freeze.ts";
 import { SettingsError, type SettingsService } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
 
@@ -16,6 +17,7 @@ const TALK_SYSTEM =
 export interface EngineDeps {
     readonly config: SettingsService;
     readonly store: Store;
+    readonly freeze: FreezeService;
     readonly token: string;
 }
 
@@ -123,6 +125,25 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
         }
     }
 
+    if (pathname === "/freeze" && m === "GET") return json(req, 200, deps.freeze.overview());
+    if (m === "POST" && pathname === "/freeze/open") {
+        deps.freeze.open();
+        return json(req, 200, deps.freeze.overview());
+    }
+    if (m === "POST" && pathname === "/freeze/close") {
+        deps.freeze.close("you");
+        return json(req, 200, deps.freeze.overview());
+    }
+    if (m === "POST" && pathname === "/freeze/postpone") {
+        deps.freeze.postpone();
+        return json(req, 200, deps.freeze.overview());
+    }
+    const proposal = pathname.match(/^\/proposals\/(\d+)\/decision$/);
+    if (m === "POST" && proposal) {
+        const body = await readBody(req);
+        return json(req, 200, { proposal: deps.freeze.decide(Number(proposal[1]), body.decision as Decision) });
+    }
+
     if (pathname === "/projects") {
         if (m === "GET") return json(req, 200, { projects: deps.store.listProjects() });
         if (m === "POST") return json(req, 201, { project: deps.store.createProject(await parseProject(await readBody(req))) });
@@ -169,6 +190,7 @@ export const handle = async (req: Request, deps: EngineDeps): Promise<Response> 
     } catch (e) {
         if (e instanceof BadRequest) return json(req, 400, { error: e.message });
         if (e instanceof SettingsError) return json(req, 400, { error: "setting_invalid", detail: e.message });
+        if (e instanceof FreezeError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         throw e;
     }
 };

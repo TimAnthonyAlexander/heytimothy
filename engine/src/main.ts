@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { databaseFile, homeDir, settingsFile } from "./paths.ts";
+import { FreezeService } from "./freeze.ts";
 import { handle } from "./server.ts";
 import { SettingsService } from "./settings.ts";
 import { Store } from "./store.ts";
@@ -11,6 +12,10 @@ const home = homeDir();
 const store = new Store(databaseFile(home));
 store.failInterruptedRuns();
 const config = new SettingsService(settingsFile(home), store);
+const freeze = new FreezeService(store, config);
+// Opens the freeze when it's due and closes one whose time ran out
+freeze.tick();
+const ticker = setInterval(() => freeze.tick(), 60_000);
 // The app passes its own token in; one made here is printed once, for running by hand.
 const givenToken = process.env.HEYTIMOTHY_TOKEN;
 const token = givenToken ?? randomBytes(32).toString("hex");
@@ -20,10 +25,11 @@ const server = Bun.serve({
     port: Number(process.env.HEYTIMOTHY_PORT ?? 0),
     // Talk waits for a thinking model; Bun's default would cut it at 10 s (255 is its maximum).
     idleTimeout: 255,
-    fetch: (req) => handle(req, { config, store, token }),
+    fetch: (req) => handle(req, { config, store, freeze, token }),
 });
 
 const shutdown = (): void => {
+    clearInterval(ticker);
     server.stop(true);
     store.close();
     process.exit(0);

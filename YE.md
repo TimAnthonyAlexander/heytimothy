@@ -95,6 +95,7 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 
 ### Projects
 - A project is: a name, a list of code folders, a list of document folders (all optional), a list of people, and eventually more.
+- Tim's projects and their people: **Lairner** (language app, `~/lairner`) with Simon B (Munich) and Lukas; **BuyAllBricks** (`~/bab`) with Simon H (Münster); **Ollie** (olive oil brand, `~/ollie`) with Simon H and Georgy. All other projects Tim does alone. Two different Simons, so people must be distinguishable beyond a first name.
 - Multi-repo projects exist. (Lairner today is just `~/lairner`; `lairner-api/-frontend/-ios` were the project until Dec 2025.)
 - Next build step (agreed): "one project, one dream": add projects (sidebar + page), a role runner that starts short-lived instances with per-role tools, and one dreamer that reads a project read-only and returns proposals shown on the project page.
 

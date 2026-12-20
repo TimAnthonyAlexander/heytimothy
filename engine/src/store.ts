@@ -67,7 +67,39 @@ const MIGRATIONS: readonly string[] = [
         value TEXT NOT NULL,
         PRIMARY KEY (project_id, path)
     )`,
+    // The weekly freeze: what each proposal is, what was decided, and the freezes themselves
+    `ALTER TABLE proposal ADD COLUMN kind TEXT NOT NULL DEFAULT 'feature';
+    ALTER TABLE proposal ADD COLUMN size TEXT NOT NULL DEFAULT 'M';
+    ALTER TABLE proposal ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE proposal ADD COLUMN status TEXT NOT NULL DEFAULT 'open';
+    ALTER TABLE proposal ADD COLUMN deferrals INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE proposal ADD COLUMN decided_at TEXT;
+    ALTER TABLE proposal ADD COLUMN decided_by TEXT;
+    CREATE TABLE freeze (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        opened_at TEXT NOT NULL,
+        closes_at TEXT NOT NULL,
+        closed_at TEXT,
+        closed_by TEXT
+    );
+    CREATE TABLE state (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );`,
 ];
+
+export type ProposalKind = "fix" | "feature" | "business";
+export type ProposalSize = "XS" | "S" | "M" | "L";
+// open: not decided yet · deferred: you said not this week · go: to be built · vetoed: dropped
+export type ProposalStatus = "open" | "deferred" | "go" | "vetoed";
+
+export interface Freeze {
+    readonly id: number;
+    readonly openedAt: string;
+    readonly closesAt: string;
+    readonly closedAt: string | null;
+    readonly closedBy: "you" | "auto" | null;
+}
 
 export interface NewProject {
     readonly name: string;
@@ -97,6 +129,10 @@ export interface NewProposal {
     readonly title: string;
     readonly what: string;
     readonly why: string;
+    readonly kind: ProposalKind;
+    readonly size: ProposalSize;
+    // Can't wait for the next freeze: something broken, or money
+    readonly urgent: boolean;
 }
 
 export interface Proposal extends NewProposal {
@@ -104,12 +140,42 @@ export interface Proposal extends NewProposal {
     readonly projectId: number;
     readonly dreamRunId: number;
     readonly createdAt: string;
+    readonly status: ProposalStatus;
+    readonly deferrals: number;
+    readonly decidedAt: string | null;
+    // "you", or "bar" when the project's bar let it through at a freeze's close
+    readonly decidedBy: "you" | "bar" | null;
 }
 
 const now = (): string => new Date().toISOString();
 
 // Everything but the transcript, which can be large and is read on its own
 const DREAM_RUN_COLUMNS = "id, project_id, status, started_at, finished_at, error, turns, input_tokens, output_tokens";
+
+const toProposal = (r: Record<string, unknown>): Proposal => ({
+    id: r.id as number,
+    projectId: r.project_id as number,
+    dreamRunId: r.dream_run_id as number,
+    title: r.title as string,
+    what: r.what as string,
+    why: r.why as string,
+    kind: r.kind as ProposalKind,
+    size: r.size as ProposalSize,
+    urgent: r.urgent === 1,
+    status: r.status as ProposalStatus,
+    deferrals: r.deferrals as number,
+    decidedAt: (r.decided_at as string | null) ?? null,
+    decidedBy: (r.decided_by as Proposal["decidedBy"]) ?? null,
+    createdAt: r.created_at as string,
+});
+
+const toFreeze = (r: Record<string, unknown>): Freeze => ({
+    id: r.id as number,
+    openedAt: r.opened_at as string,
+    closesAt: r.closes_at as string,
+    closedAt: (r.closed_at as string | null) ?? null,
+    closedBy: (r.closed_by as Freeze["closedBy"]) ?? null,
+});
 
 const toDreamRun = (r: Record<string, unknown>): DreamRun => ({
     id: r.id as number,
@@ -277,9 +343,12 @@ export class Store {
                     transcript: result.transcript === undefined ? null : JSON.stringify(result.transcript),
                 });
             const insert = this.db.query(
-                "INSERT INTO proposal (project_id, dream_run_id, title, what, why, created_at) VALUES ($projectId, $runId, $title, $what, $why, $at)",
+                `INSERT INTO proposal (project_id, dream_run_id, title, what, why, kind, size, urgent, created_at)
+                 VALUES ($projectId, $runId, $title, $what, $why, $kind, $size, $urgent, $at)`,
             );
-            for (const p of result.proposals) insert.run({ projectId: run.projectId, runId: id, title: p.title, what: p.what, why: p.why, at: now() });
+            for (const p of result.proposals) {
+                insert.run({ projectId: run.projectId, runId: id, title: p.title, what: p.what, why: p.why, kind: p.kind, size: p.size, urgent: p.urgent ? 1 : 0, at: now() });
+            }
         })();
     }
 
@@ -303,16 +372,73 @@ export class Store {
     }
 
     proposals(projectId: number): Proposal[] {
-        const rows = this.db.query("SELECT * FROM proposal WHERE project_id = $projectId ORDER BY id DESC").all({ projectId }) as Record<string, unknown>[];
-        return rows.map((r) => ({
-            id: r.id as number,
-            projectId: r.project_id as number,
-            dreamRunId: r.dream_run_id as number,
-            title: r.title as string,
-            what: r.what as string,
-            why: r.why as string,
-            createdAt: r.created_at as string,
-        }));
+        return (this.db.query("SELECT * FROM proposal WHERE project_id = $projectId ORDER BY id DESC").all({ projectId }) as Record<string, unknown>[]).map(toProposal);
+    }
+
+    getProposal(id: number): Proposal | null {
+        const row = this.db.query("SELECT * FROM proposal WHERE id = $id").get({ id }) as Record<string, unknown> | null;
+        return row ? toProposal(row) : null;
+    }
+
+    /** Every proposal in one of these states, across projects */
+    proposalsWithStatus(statuses: readonly ProposalStatus[]): Proposal[] {
+        const list = statuses.map((s) => `'${s}'`).join(", ");
+        return (this.db.query(`SELECT * FROM proposal WHERE status IN (${list}) ORDER BY id`).all() as Record<string, unknown>[]).map(toProposal);
+    }
+
+    /** Proposals decided since `since` (the current freeze's opening), across projects */
+    proposalsDecidedSince(since: string): Proposal[] {
+        return (this.db.query("SELECT * FROM proposal WHERE decided_at >= $since ORDER BY id").all({ since }) as Record<string, unknown>[]).map(toProposal);
+    }
+
+    decide(id: number, status: ProposalStatus, by: "you" | "bar" | null): void {
+        this.db
+            .query(
+                `UPDATE proposal SET status = $status, decided_at = $at, decided_by = $by,
+                 deferrals = deferrals + (CASE WHEN $status = 'deferred' AND status != 'deferred' THEN 1 ELSE 0 END)
+                 WHERE id = $id`,
+            )
+            .run({ id, status, at: by ? now() : null, by });
+    }
+
+    setUrgent(id: number, urgent: boolean): void {
+        this.db.query("UPDATE proposal SET urgent = $urgent WHERE id = $id").run({ id, urgent: urgent ? 1 : 0 });
+    }
+
+    openFreeze(): Freeze | null {
+        const row = this.db.query("SELECT * FROM freeze WHERE closed_at IS NULL ORDER BY id DESC LIMIT 1").get() as Record<string, unknown> | null;
+        return row ? toFreeze(row) : null;
+    }
+
+    lastFreeze(): Freeze | null {
+        const row = this.db.query("SELECT * FROM freeze ORDER BY id DESC LIMIT 1").get() as Record<string, unknown> | null;
+        return row ? toFreeze(row) : null;
+    }
+
+    recentFreezes(limit: number): Freeze[] {
+        return (this.db.query("SELECT * FROM freeze ORDER BY id DESC LIMIT $limit").all({ limit }) as Record<string, unknown>[]).map(toFreeze);
+    }
+
+    startFreeze(openedAt: string, closesAt: string): Freeze {
+        const { id } = this.db.query("INSERT INTO freeze (opened_at, closes_at) VALUES ($openedAt, $closesAt) RETURNING id").get({ openedAt, closesAt }) as { id: number };
+        return toFreeze(this.db.query("SELECT * FROM freeze WHERE id = $id").get({ id }) as Record<string, unknown>);
+    }
+
+    extendFreeze(id: number, closesAt: string): void {
+        this.db.query("UPDATE freeze SET closes_at = $closesAt WHERE id = $id").run({ id, closesAt });
+    }
+
+    endFreeze(id: number, by: "you" | "auto"): void {
+        this.db.query("UPDATE freeze SET closed_at = $at, closed_by = $by WHERE id = $id").run({ id, at: now(), by });
+    }
+
+    getState(key: string): string | null {
+        return (this.db.query("SELECT value FROM state WHERE key = $key").get({ key }) as { value: string } | null)?.value ?? null;
+    }
+
+    setState(key: string, value: string | null): void {
+        if (value === null) this.db.query("DELETE FROM state WHERE key = $key").run({ key });
+        else this.db.query("INSERT INTO state (key, value) VALUES ($key, $value) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run({ key, value });
     }
 
     projectSettings(projectId: number): Record<string, unknown> {

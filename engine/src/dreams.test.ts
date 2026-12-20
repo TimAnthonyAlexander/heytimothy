@@ -123,7 +123,7 @@ describe("projects and dreams over the API", () => {
         const put = await call(`/projects/${project.id}/settings`, { method: "PUT", body: JSON.stringify({ path: "models.dreamer.effort", value: "low" }) });
         expect(put.status).toBe(200);
         expect((await call(`/projects/${project.id}/settings`, { method: "PUT", body: JSON.stringify({ path: "dario.baseUrl", value: "http://x" }) })).status).toBe(400);
-        dario.play([{ reply: [toolUse("a", "submit_proposals", { proposals: [{ title: "T", what: "W", why: "Y" }] })] }]);
+        dario.play([{ reply: [toolUse("a", "submit_proposals", { proposals: [{ title: "T", what: "W", why: "Y", kind: "fix", size: "XS" }] })] }]);
         await call(`/projects/${project.id}/dreams`, { method: "POST" });
         await dreamSettled(project.id);
         expect(dario.requests[0]).toMatchObject({ model: "claude-haiku-5-5", output_config: { effort: "low" } });
@@ -151,7 +151,7 @@ describe("projects and dreams over the API", () => {
         const { project } = await create({ name: "Dreamy", codeFolders: [makeProjectDir()] });
         dario.play([
             { reply: [{ type: "thinking", thinking: "README first.", signature: "s1" }, toolUse("a", "read_file", { path: "README.md" })] },
-            { reply: [toolUse("b", "submit_proposals", { proposals: [{ title: "Faster search", what: "Index sets by name.", why: "src/search.ts says it is slow." }] })] },
+            { reply: [toolUse("b", "submit_proposals", { proposals: [{ title: "Faster search", what: "Index sets by name.", why: "src/search.ts says it is slow.", kind: "feature", size: "S", urgent: false }] })] },
         ]);
         expect((await call(`/projects/${project.id}/dreams`, { method: "POST" })).status).toBe(202);
         expect((await call(`/projects/${project.id}/dreams`, { method: "POST" })).status).toBe(409);

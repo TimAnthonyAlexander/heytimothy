@@ -1,8 +1,10 @@
-import type { NewProposal, Project } from "../store.ts";
+import type { NewProposal, Project, ProposalKind, ProposalSize } from "../store.ts";
 import { projectReadTools, type ProjectScope } from "../tools/projectFiles.ts";
 import type { Role, RoleModel } from "./runner.ts";
 
 const MAX_PROPOSALS = 5;
+const KINDS: readonly ProposalKind[] = ["fix", "feature", "business"];
+const SIZES: readonly ProposalSize[] = ["XS", "S", "M", "L"];
 
 const SYSTEM = `You are a dreamer for Hey Timothy, a stakeholder in one person's software projects. Timothy proposes; the owner decides.
 
@@ -13,6 +15,11 @@ Good proposals:
 - Rest on something you actually read. Say what in "why"; don't invent facts about users or numbers.
 - Are mostly small to medium. One bigger idea is fine if it is clearly worth it.
 - Are new: skip anything in the list of earlier proposals.
+
+Label each one honestly, because the owner's "bar" uses the labels to decide what may go ahead without him:
+- kind: "fix" (something is broken or wrong), "feature" (something new or better), or "business" (pricing, plans, spending, positioning: a decision for the owner, never built on its own).
+- size: XS (under an hour), S (an afternoon), M (a day or two), L (more).
+- urgent: true only when something is broken for users right now or costing money; it then reaches the owner before the weekly freeze. Almost always false.
 
 Read selectively: start from the folder layout, README or notes files, then follow what looks central. You have a limited number of turns.`;
 
@@ -57,8 +64,11 @@ export const dreamerRole = (choice: RoleModel): Role<ProjectScope, NewProposal[]
                             title: { type: "string", description: "A short name, at most 80 characters" },
                             what: { type: "string", description: "What to build, concretely, in 2-4 sentences" },
                             why: { type: "string", description: "Why it's worth it, grounded in what you read" },
+                            kind: { type: "string", enum: KINDS },
+                            size: { type: "string", enum: SIZES },
+                            urgent: { type: "boolean" },
                         },
-                        required: ["title", "what", "why"],
+                        required: ["title", "what", "why", "kind", "size"],
                     },
                 },
             },
@@ -74,7 +84,10 @@ export const dreamerRole = (choice: RoleModel): Role<ProjectScope, NewProposal[]
                 const what = text(p.what, 2000);
                 const why = text(p.why, 2000);
                 if (!title || !what || !why) return { ok: false, error: `Proposal ${i + 1} needs a title (≤ 80 characters), what and why.` };
-                proposals.push({ title, what, why });
+                const kind = KINDS.find((k) => k === p.kind);
+                const size = SIZES.find((s) => s === p.size);
+                if (!kind || !size) return { ok: false, error: `Proposal ${i + 1} needs kind (${KINDS.join(", ")}) and size (${SIZES.join(", ")}).` };
+                proposals.push({ title, what, why, kind, size, urgent: p.urgent === true });
             }
             return { ok: true, result: proposals };
         },

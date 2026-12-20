@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FreezeService } from "../freeze.ts";
 import type { EngineDeps } from "../server.ts";
 import { SettingsService } from "../settings.ts";
 import { Store } from "../store.ts";
@@ -10,5 +11,6 @@ export function testDeps(central: Record<string, unknown> = {}, token = "t"): En
     const settingsFile = join(mkdtempSync(join(tmpdir(), "heytimothy-settings-")), "settings.json");
     writeFileSync(settingsFile, JSON.stringify(central));
     const store = new Store(":memory:");
-    return { store, config: new SettingsService(settingsFile, store), token, settingsFile };
+    const config = new SettingsService(settingsFile, store);
+    return { store, config, freeze: new FreezeService(store, config), token, settingsFile };
 }
