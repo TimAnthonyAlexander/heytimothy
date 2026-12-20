@@ -16,7 +16,8 @@ const MODEL_LABELS: Record<string, string> = {
   'claude-fable-5-2': 'Fable 5.2',
 }
 
-const labelOf = (s: Setting, v: SettingValue) => (s.kind === 'effort' ? EFFORT_LABELS[String(v)] : s.kind === 'model' ? MODEL_LABELS[String(v)] : undefined) ?? String(v)
+const labelOf = (s: Setting, v: SettingValue) =>
+  (s.kind === 'effort' ? EFFORT_LABELS[String(v)] : s.kind === 'model' ? MODEL_LABELS[String(v)] : s.kind === 'longtext' ? 'the default text' : undefined) ?? String(v)
 
 type Change = (path: string, value: SettingValue | null) => Promise<void>
 
@@ -48,6 +49,9 @@ function Control({ setting, id, onChange }: { setting: Setting; id: string; onCh
   const save = () => {
     const value = setting.kind === 'number' ? Number(draft) : draft.trim()
     if (value !== setting.value) onChange(value)
+  }
+  if (setting.kind === 'longtext') {
+    return <TextInput id={id} fullWidth multiline minRows={6} value={draft} onChange={(e) => setDraft(e.target.value)} onBlur={save} />
   }
   return (
     <TextInput

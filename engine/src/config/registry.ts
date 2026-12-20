@@ -4,7 +4,19 @@ import { ALL_EFFORTS, isClaudeEffort } from "../claude/models.ts";
 // whether a project may override it. The settings service, the API and the settings page
 // all read from here, so a new setting is one entry.
 
-export type SettingKind = "model" | "effort" | "url" | "text" | "choice" | "number" | "boolean";
+// longtext: several lines, edited in a text area
+export type SettingKind = "model" | "effort" | "url" | "text" | "longtext" | "choice" | "number" | "boolean";
+
+export const DEFAULT_BUILD_INSTRUCTIONS = [
+    "- Work on your own new branch, with the name given above, in every repository you change. Commit there in clear commits and push that branch.",
+    "- Never commit to, merge into, rebase or push any branch that already existed.",
+    "- When you're done, switch every repository back to the branch it was on, with no uncommitted changes.",
+    "- Read each repository's notes (CLAUDE.md, YE.md, AGENTS.md, README) and follow its conventions.",
+    "- Nothing real may happen: no emails, payments, deploys, messages or calls to production services.",
+    "- Database changes must be easy to reverse: additions only, never dropping or rewriting data. Back up a local database before migrating it.",
+    "- Run the typecheck and tests where they exist, and fix what you broke.",
+    "- If the change turns out to be a bad idea or impossible, stop and say why instead of forcing it.",
+].join("\n");
 
 export interface SettingDef {
     readonly path: string;
@@ -82,6 +94,24 @@ export const SETTINGS: readonly SettingDef[] = [
         kind: "effort",
         options: ALL_EFFORTS,
         default: "high",
+        perProject: true,
+    },
+    {
+        path: "build.branchName",
+        group: "Building",
+        label: "Branch name",
+        description: "The branch Timothy builds on. {id} is the proposal's number, {title} its title in lower-case-with-dashes.",
+        kind: "text",
+        default: "timothy/{id}-{title}",
+        perProject: true,
+    },
+    {
+        path: "build.instructions",
+        group: "Building",
+        label: "Build instructions",
+        description: "What the builder is told about how to work in your projects: branches, git, tests, what's off limits.",
+        kind: "longtext",
+        default: DEFAULT_BUILD_INSTRUCTIONS,
         perProject: true,
     },
     {
@@ -187,6 +217,8 @@ export function checkValue(def: SettingDef, value: unknown): { ok: true; value: 
         }
         case "text":
             return typeof value === "string" && value.length <= 2000 ? { ok: true, value } : { ok: false, error: "text up to 2000 characters" };
+        case "longtext":
+            return typeof value === "string" && value.length <= 20_000 ? { ok: true, value } : { ok: false, error: "text up to 20,000 characters" };
         case "choice":
             return typeof value === "string" && def.options?.includes(value) ? { ok: true, value } : { ok: false, error: `one of ${def.options?.join(", ")}` };
         case "number":

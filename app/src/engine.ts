@@ -113,7 +113,7 @@ export type Build = {
   finishedAt: string | null
   error: string | null
   summary: string | null
-  branches: { repo: string; branch: string; base: string; commits: number }[]
+  branches: { repo: string; branch: string; base: string; commits: number; existed: boolean }[]
   problems: string[]
   model: string
 }
@@ -127,7 +127,7 @@ export type Setting = {
   group: string
   label: string
   description: string
-  kind: 'model' | 'effort' | 'url' | 'text' | 'choice' | 'number' | 'boolean'
+  kind: 'model' | 'effort' | 'url' | 'text' | 'longtext' | 'choice' | 'number' | 'boolean'
   default: SettingValue
   perProject: boolean
   options?: string[]

@@ -3,7 +3,8 @@ import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
-import { buildPrompt } from "./builds.ts";
+import { branchFor, buildPrompt } from "./builds.ts";
+import { DEFAULT_BUILD_INSTRUCTIONS } from "./config/registry.ts";
 import { handle } from "./server.ts";
 import { Store } from "./store.ts";
 import { testDeps } from "./testing/deps.ts";
@@ -69,8 +70,25 @@ describe("builds", () => {
             problems: [],
             summary: "Added a wishlist.",
             yeSession: "s1",
-            branches: [{ repo, branch: "timothy/1-add-a-wishlist", base: "main", commits: 1 }],
+            branches: [{ repo, branch: "timothy/1-add-a-wishlist", base: "main", commits: 1, existed: false }],
         });
+    });
+
+    test("the branch name and instructions come from the project's settings", async () => {
+        const repo = await makeRepo();
+        let prompt = "";
+        const { deps, proposal, project } = setup(async (job) => {
+            prompt = job.prompt;
+            return done();
+        }, [repo]);
+        deps.config.setForProject(project.id, "build.branchName", "feature/HT-{id}-{title}");
+        deps.config.setForProject(project.id, "build.instructions", "Work straight on main.");
+        const b = await deps.builds.start(proposal.id, { manual: true });
+        await deps.builds.settled();
+        expect(b.branch).toBe("feature/HT-1-add-a-wishlist");
+        expect(prompt).toContain("`feature/HT-1-add-a-wishlist`");
+        expect(prompt).toContain("Work straight on main.");
+        expect(prompt).not.toContain("Never commit to");
     });
 
     test("several repos: Ye's branches in each are found", async () => {
@@ -95,13 +113,17 @@ describe("builds", () => {
         expect((await sh(repo, "git branch --show-current").text()).trim()).toBe("timothy/1-x");
     });
 
-    test("commits on the owner's branch and pushes are reported", async () => {
+    test("commits on a branch that already existed are listed as such", async () => {
         const { repo, build } = await runBuild(async (_, repo) => {
-            await sh(repo, "echo x > x.ts && git add -A && git commit -qm oops && git push -q origin main");
+            await sh(repo, "echo x > x.ts && git add -A && git commit -qm x && git push -q origin main");
             return done();
         });
-        expect(build.problems).toEqual([`main in ${repo} has new commits.`, `A remote branch of ${repo} changed. Something may have been pushed.`]);
-        expect(build).toMatchObject({ status: "failed", error: "Ye made no commits." });
+        expect(build).toMatchObject({ status: "done", problems: [], branches: [{ repo, branch: "main", base: "main", commits: 1, existed: true }] });
+    });
+
+    test("no commits anywhere: failed", async () => {
+        const { build } = await runBuild(async () => done("Nothing to do."));
+        expect(build).toMatchObject({ status: "failed", error: "Ye made no commits.", branches: [] });
     });
 
     test("Ye's own failure is kept, with whatever it committed", async () => {
@@ -170,12 +192,17 @@ describe("ye", () => {
         expect(parseSummary("not json")).toBeNull();
     });
 
-    test("the prompt names the branch, every folder and the git rules", () => {
-        const p = buildPrompt(
-            { id: 1, name: "Shop", codeFolders: ["/code/api", "/code/web"], docFolders: ["/docs"], people: [], createdAt: "" },
-            { id: 2, projectId: 1, dreamRunId: 1, title: "T", what: "W", why: "Y", kind: "fix", size: "XS", urgent: false, status: "go", deferrals: 0, decidedAt: null, decidedBy: null, createdAt: "" },
-            "timothy/2-t",
-        );
-        for (const s of ["`timothy/2-t`", "- /code/api", "- /code/web", "- /docs", "switch every repository back", "push"]) expect(p).toContain(s);
+    const project = { id: 1, name: "Shop", codeFolders: ["/code/api", "/code/web"], docFolders: ["/docs"], people: [], createdAt: "" };
+    const proposal = { id: 2, projectId: 1, dreamRunId: 1, title: "Dark mode!", what: "W", why: "Y", kind: "fix", size: "XS", urgent: false, status: "go", deferrals: 0, decidedAt: null, decidedBy: null, createdAt: "" } as const;
+
+    test("the prompt names the branch, every folder and the owner's instructions; none, no section", () => {
+        const p = buildPrompt(project, proposal, "timothy/2-t", DEFAULT_BUILD_INSTRUCTIONS);
+        for (const s of ["`timothy/2-t`", "- /code/api", "- /code/web", "- /docs", "## The owner's instructions", "push that branch"]) expect(p).toContain(s);
+        expect(buildPrompt(project, proposal, "b", "  ")).not.toContain("instructions");
+    });
+
+    test("branch names fill in {id} and {title}", () => {
+        expect(branchFor("timothy/{id}-{title}", proposal)).toBe("timothy/2-dark-mode");
+        expect(branchFor("wip", proposal)).toBe("wip");
     });
 });

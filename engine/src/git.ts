@@ -39,9 +39,6 @@ export const currentBranch = async (repo: string): Promise<string | null> => {
 
 export const isClean = async (repo: string): Promise<boolean> => (await gitOk(repo, ["status", "--porcelain"])) === "";
 
-/** What every remote branch points at: changed after a build means something was pushed */
-export const remoteRefs = async (repo: string): Promise<string> => gitOk(repo, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes"]);
-
 /** Seconds since the repo last changed hands: the newest commit or branch switch */
 export const lastActivity = async (repo: string): Promise<number> => {
     const commit = Number((await git(repo, ["log", "-1", "--format=%ct"])).out) || 0;

@@ -20,7 +20,8 @@ function BuildStatus({ build }: { build: Build }) {
       </Typography>
       {build.branches.map((b) => (
         <Typography key={b.repo + b.branch} variant="body2" color="textSecondary">
-          {repoName(b.repo)}: {b.branch} · {b.commits} {b.commits === 1 ? 'commit' : 'commits'} over {b.base}
+          {repoName(b.repo)}: {b.branch}
+          {b.existed ? ' (a branch that was already there)' : ''} · {b.commits} {b.commits === 1 ? 'commit' : 'commits'} over {b.base}
         </Typography>
       ))}
       {build.summary && <Typography variant="body2" sx={{ mt: 0.5, whiteSpace: 'pre-wrap' }}>{build.summary}</Typography>}

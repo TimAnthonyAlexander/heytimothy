@@ -62,7 +62,8 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - Uncommitted work in a project means that project gets no work, or the user is asked to clear it.
 - Problems like DB changes on a branch can be handled by the agent itself, e.g. back up the local DB, allow only easily reversible additions, or write a script that reverses its migrations. The balance between what the harness does and what is given to the LLM as requirements is a decision still to make.
 - Human and machine work in symbiosis: both share the project's goals and both can do a little for it.
-- Ye is competent; leverage that. The harness doesn't do git work (branches, commits, switching back). Ye is told and does it.
+- Ye is competent; leverage that. The harness shouldn't do git work itself.
+- Rules for how work is done in a project (branches, git, what's allowed) are the project owner's. They must be configurable, never decided by the assistant.
 - Approvals: Tim doesn't like them. Only big decisions are asked about; some business decisions may be. (?)
 
 ### Decisions, boards, advisors
@@ -110,7 +111,7 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - Don't open the Tauri window while working (it jumps in front of Tim). Test in a browser (Vite + `engine:dev`) instead, unless the window itself is what needs checking.
 - All testing that makes real model calls uses cheap Haiku models, to keep token use low.
 - Real users will run Sonnet and Opus models, so expect much better output there than in Haiku tests.
-- More building, less labor in trying things out in the browser or in Ye. Rely on unit tests and typecheck; keep manual browser and live-Ye runs rare.
+- More building, less labor testing and trying things out in the browser or in Ye.
 
 ### MCP
 - Hey Timothy and Ye are two different projects. For LLM plumbing (MCP client, providers, etc.) we copy from Ye freely; that's fine. The coding work itself still runs in Ye.
@@ -146,7 +147,7 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 
 - `engine/`: the harness, TypeScript on Bun. A localhost HTTP server (random port, bearer token) with settings (`~/.heytimothy/settings.json`, only what differs from the defaults), a SQLite store (`~/.heytimothy/heytimothy.db`, numbered migrations in `src/store.ts`) and a dario client (`src/dario.ts`, shaped like Ye's so dario passes requests through). `bun test`, `bun run typecheck`.
 - `app/`: Tauri v2 + React + MUI (cleanism theme, accent `#b8481a`). Rust (`src-tauri/src/lib.rs`) starts the compiled engine as a sidecar, hands the UI its address and token (`engine_info`), and kills it on exit; the engine also exits when its stdin closes, so it never outlives the app.
-- Builds (`engine/src/builds.ts`): a Go'd proposal is built by the bundled Ye (`src/ye.ts`, headless, `YE_HOME=~/.heytimothy/ye`). Ye does all git work itself, in every repo of the project, on `timothy/<id>-<title>`. The harness only checks that the repos are clean before, and afterwards lists Ye's new branches and reports anything left wrong; it never changes git state. `bun run ye:build` in `app/` bundles Ye from `~/ye`.
+- Builds (`engine/src/builds.ts`): a Go'd proposal is built by the bundled Ye (`src/ye.ts`, headless, `YE_HOME=~/.heytimothy/ye`). Ye does all git work itself, in every repo of the project. The branch name (`build.branchName`, default `timothy/{id}-{title}`) and everything Ye is told about how to work (`build.instructions`, an editable default text) are settings, central and per project. The harness only checks that the repos are clean before, and afterwards lists the branches Ye made or moved and notes a repo left on another branch or with uncommitted changes; it never changes git state. `bun run ye:build` in `app/` bundles Ye from `~/ye`.
 - Run the app: `cd app && bun run tauri dev` (builds the engine binary first). UI in a plain browser: `bun run engine:dev` and `bun run dev` in `app/`, then http://localhost:1420.
 
 ## Part 2: Inferred, not agreed (not rules)

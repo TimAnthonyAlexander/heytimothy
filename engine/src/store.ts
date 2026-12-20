@@ -174,12 +174,14 @@ export interface NewBuild {
     readonly model: string;
 }
 
-/** A branch Ye made in one repo, and how many commits it has over where that repo stood */
+/** A branch Ye made or moved in one repo, and how many commits it has over where that repo stood */
 export interface BuiltBranch {
     readonly repo: string;
     readonly branch: string;
     readonly base: string;
     readonly commits: number;
+    // A branch that was there before the build
+    readonly existed: boolean;
 }
 
 export interface Build extends NewBuild {
