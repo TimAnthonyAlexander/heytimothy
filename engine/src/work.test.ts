@@ -245,6 +245,25 @@ describe("start dreaming", () => {
         expect((await deps.work.now()).failedDreams).toEqual([]);
     });
 
+    test("what a dream brought back stays on the Now page, decisions and all, until you say Done", async () => {
+        const deps = testDeps({ dario: { baseUrl: dario.url }, models: { dreamer: { model: "claude-haiku-5-5", effort: "low" } } });
+        const p = deps.store.createProject({ name: "Squared", codeFolders: [folder()], docFolders: [], people: [] });
+        dario.play([{ reply: [toolUse("a", "submit_proposals", { proposals: [{ title: "One", what: "W", why: "Y", kind: "fix", size: "S" }, { title: "Two", what: "W", why: "Y", kind: "feature", size: "M" }] })] }]);
+        await deps.work.start("dream", p.id);
+        await deps.work.settled();
+
+        const back = (await deps.work.now()).results;
+        expect(back.dreams).toHaveLength(1);
+        expect(back.dreams[0]).toMatchObject({ projectId: p.id, project: "Squared" });
+        expect(back.dreams[0]!.proposals.map((x) => x.title)).toEqual(["One", "Two"]);
+
+        deps.freeze.decide(back.dreams[0]!.proposals[0]!.id, "go");
+        expect((await deps.work.now()).results.dreams[0]!.proposals.map((x) => x.status)).toEqual(["go", "open"]);
+
+        const done = (await (await call(deps, "/now/seen", {})).json()) as { results: { dreams: unknown[] } };
+        expect(done.results.dreams).toEqual([]);
+    });
+
     test("with nothing to work on, the button says why", async () => {
         const deps = testDeps();
         expect((await deps.work.now()).button).toEqual({ action: "dream", count: 0, disabled: "Add a project with a code or document folder first." });

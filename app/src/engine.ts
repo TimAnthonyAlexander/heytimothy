@@ -109,6 +109,7 @@ export type Decision = 'go' | 'defer' | 'veto' | 'undo' | 'not_now'
 export type Build = {
   id: number
   proposalId: number
+  projectId: number
   branch: string
   status: 'running' | 'done' | 'failed'
   startedAt: string
@@ -143,6 +144,11 @@ export type Now = {
   // Projects whose last dream failed, until a dream about them works
   failedDreams: { projectId: number; project: string; error: string | null; at: string }[]
   urgent: { proposal: Proposal; project: string }[]
+  // What he came back with since you last said Done
+  results: {
+    dreams: { runId: number; projectId: number; project: string; finishedAt: string; proposals: Proposal[] }[]
+    builds: { build: Build; project: string; title: string }[]
+  }
   button: { action: WorkKind | 'stop'; count: number; disabled: string | null }
 }
 
@@ -192,6 +198,7 @@ export const engine = {
   now: () => request<Now>('/now'),
   startWork: (kind: WorkKind, projectId?: number) => request<Now>('/now/start', { method: 'POST', body: JSON.stringify({ kind, projectId }) }),
   stopWork: () => request<Now>('/now/stop', post),
+  seenNow: () => request<Now>('/now/seen', post),
   retryBuild: (buildId: number) => request<Now>(`/builds/${buildId}/retry`, post),
 }
 

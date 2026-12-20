@@ -65,12 +65,21 @@ export interface Now {
     // Projects whose last dream failed, until a dream about them works
     readonly failedDreams: readonly { readonly projectId: number; readonly project: string; readonly error: string | null; readonly at: string }[];
     readonly urgent: readonly { readonly proposal: Proposal; readonly project: string }[];
+    // What he came back with since you last said Done: the ideas of each dream (decided or
+    // not) and each finished build
+    readonly results: {
+        readonly dreams: readonly { readonly runId: number; readonly projectId: number; readonly project: string; readonly finishedAt: string; readonly proposals: readonly Proposal[] }[];
+        readonly builds: readonly { readonly build: Build; readonly project: string; readonly title: string }[];
+    };
     readonly button: { readonly action: WorkKind | "stop"; readonly count: number; readonly disabled: string | null };
 }
 
 // Checking a repo spawns git; the Now page asks every second while Timothy works
 const CHECK_TTL_MS = 15_000;
 const CHANGE_TTL_MS = 60_000;
+const SEEN_KEY = "now.seenAt";
+// Results older than this aren't news anymore, even if you never said Done
+const RESULTS_FOR_MS = 3 * 86_400_000;
 
 export class WorkService {
     private session: Session | null = null;
@@ -236,6 +245,17 @@ export class WorkService {
             .filter((p) => p.urgent)
             .map((p) => ({ proposal: p, project: name(p.projectId) }));
 
+        const seenAt = this.store.getState(SEEN_KEY);
+        const window = new Date(at.getTime() - RESULTS_FOR_MS).toISOString();
+        const since = seenAt && seenAt > window ? seenAt : window;
+        const results: Now["results"] = {
+            dreams: this.store
+                .dreamRunsDoneSince(since)
+                .map((r) => ({ runId: r.id, projectId: r.projectId, project: name(r.projectId), finishedAt: r.finishedAt!, proposals: this.store.proposalsOfRun(r.id) }))
+                .filter((d) => d.proposals.length > 0),
+            builds: this.store.buildsDoneSince(since).map((b) => ({ build: b, project: name(b.projectId), title: this.store.getProposal(b.proposalId)?.title ?? "" })),
+        };
+
         const dreamable = this.dreamable();
         const failedDreams = dreamable.flatMap((p) => {
             const last = this.store.dreamRuns(p.id, 1)[0];
@@ -280,8 +300,14 @@ export class WorkService {
             failed,
             failedDreams,
             urgent,
+            results,
             button,
         };
+    }
+
+    /** Done: what he came back with so far stops being news */
+    seen(at = new Date()): void {
+        this.store.setState(SEEN_KEY, at.toISOString());
     }
 
     /** Try again: a failed build's proposal goes back into the queue */

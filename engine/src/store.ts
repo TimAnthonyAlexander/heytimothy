@@ -594,6 +594,19 @@ export class Store {
         return (this.db.query("SELECT * FROM build WHERE project_id = $projectId ORDER BY id DESC LIMIT $limit").all({ projectId, limit }) as Record<string, unknown>[]).map(toBuild);
     }
 
+    /** Dreams that came back with ideas after `since` */
+    dreamRunsDoneSince(since: string): DreamRun[] {
+        return (this.db.query(`SELECT ${DREAM_RUN_COLUMNS} FROM dream_run WHERE status = 'done' AND finished_at > $since ORDER BY id`).all({ since }) as Record<string, unknown>[]).map(toDreamRun);
+    }
+
+    proposalsOfRun(dreamRunId: number): Proposal[] {
+        return (this.db.query("SELECT * FROM proposal WHERE dream_run_id = $dreamRunId ORDER BY id").all({ dreamRunId }) as Record<string, unknown>[]).map(toProposal);
+    }
+
+    buildsDoneSince(since: string): Build[] {
+        return (this.db.query("SELECT * FROM build WHERE status = 'done' AND finished_at > $since ORDER BY id").all({ since }) as Record<string, unknown>[]).map(toBuild);
+    }
+
     /** Each proposal's newest build */
     latestBuilds(): Build[] {
         return (this.db.query("SELECT * FROM build WHERE id IN (SELECT MAX(id) FROM build GROUP BY proposal_id) ORDER BY id").all() as Record<string, unknown>[]).map(toBuild);

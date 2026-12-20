@@ -40,8 +40,7 @@ export function placeProjects(projects: readonly ProjectFacts[], active: readonl
   })
 }
 
-function subLabel(p: ProjectFacts, working: string | null, now: number): string {
-  if (working) return working
+function subLabel(p: ProjectFacts, now: number): string {
   const quiet = days(p.lastChangeAt, now)
   if (quiet !== null && quiet >= QUIET_DAYS) return `quiet for ${quiet} days`
   const worked = days(p.lastWorkAt, now)
@@ -55,6 +54,7 @@ export function Orbit({
   focus,
   mood,
   beat,
+  notes = {},
 }: {
   projects: readonly ProjectFacts[]
   // The projects he's working on now
@@ -63,6 +63,8 @@ export function Orbit({
   focus: number | null
   mood: Mood
   beat?: number
+  // A word under a project that says more than its age ("5 new ideas")
+  notes?: Record<number, string>
 }) {
   const now = Date.now()
   const spots = placeProjects(projects, active, now)
@@ -137,7 +139,7 @@ export function Orbit({
                 {p.name}
               </Typography>
               <Typography variant="body2" color="textSecondary" noWrap>
-                {subLabel(p, on ? working : null, now)}
+                {on ? working : (notes[p.id] ?? subLabel(p, now))}
               </Typography>
             </Box>
           </Box>

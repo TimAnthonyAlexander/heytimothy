@@ -26,7 +26,7 @@ const ago = (iso: string, now: number) => {
 export type Act =
   | { kind: 'work' | 'stop'; label: string; quiet: boolean; disabled?: boolean }
   | { kind: 'dream'; projectId: number; label: string; quiet: boolean }
-  | { kind: 'freeze' | 'add'; label: string; quiet: boolean }
+  | { kind: 'freeze' | 'add' | 'seen'; label: string; quiet: boolean }
 
 export type Speech = {
   line: string
@@ -58,6 +58,8 @@ export function speak(state: Now, at = Date.now()): Speech {
       }
     case 'idle': {
       if (state.session) return { line: 'Getting ready.', focus: null, act: stop }
+      const back = cameBack(state)
+      if (back) return back
       const ready = state.queue.filter((q) => q.blocked === null)
       if (ready.length > 0) {
         const where = [...new Set(ready.map((q) => q.project))]
@@ -90,6 +92,72 @@ export function speak(state: Now, at = Date.now()): Speech {
       return { line, detail, focus: next.id, act: { kind: 'dream', projectId: next.id, label: `Dream about ${next.name}`, quiet: false } }
     }
   }
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/** What the ideas are, by kind: "2 fixes and 3 features" */
+function kinds(ideas: readonly { kind: string }[]): string {
+  const parts = [
+    ['fix', 'fix', 'fixes'],
+    ['feature', 'feature', 'features'],
+    ['business', 'business idea', 'business ideas'],
+  ]
+    .map(([k, one, many]) => [ideas.filter((i) => i.kind === k).length, one!, many!] as const)
+    .filter(([n]) => n > 0)
+    .map(([n, one, many]) => count(n, one, many))
+  const text = names(parts)
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
+/**
+ * The dreams still worth showing: from the oldest one with an open idea on. Once all are
+ * decided, only the newest stays, so "That's all of them" closes what you just did.
+ */
+export function shownDreams(results: Now['results']): Now['results']['dreams'] {
+  const { dreams } = results
+  const first = dreams.findIndex((d) => d.proposals.some((p) => p.status === 'open'))
+  return first === -1 ? dreams.slice(-1) : dreams.slice(first)
+}
+
+/** What he came back with since you last said Done, said as he'd tell it */
+function cameBack(state: Now): Speech | null {
+  const { builds } = state.results
+  const dreams = shownDreams(state.results)
+  const ideas = dreams.flatMap((d) => d.proposals)
+  const open = ideas.filter((p) => p.status === 'open')
+  const done: Act = { kind: 'seen', label: 'Done', quiet: false }
+  const later: Act = { kind: 'seen', label: 'Decide later', quiet: true }
+
+  if (open.length > 0) {
+    const from = names([...new Set(dreams.filter((d) => d.proposals.some((p) => p.status === 'open')).map((d) => d.project))])
+    const fresh = open.length === ideas.length
+    return {
+      line: fresh ? `I'm back from ${from} with ${count(ideas.length, 'idea', 'ideas')}.` : `${count(open.length, 'idea is', 'ideas are')} still open.`,
+      detail: fresh ? `${kinds(ideas)}. Say Go to the ones worth building.` : 'Say Go to the ones worth building, or decide later.',
+      focus: dreams[dreams.length - 1]!.projectId,
+      act: later,
+    }
+  }
+  const build = builds[builds.length - 1]
+  if (build) {
+    const commits = build.build.branches.reduce((n, b) => n + b.commits, 0)
+    const branch = build.build.branches[0]?.branch ?? build.build.branch
+    return {
+      line: `I built ${build.title} for ${build.project}.`,
+      detail: `${count(commits, 'commit', 'commits')} on ${branch}. Try it, and merge it if you like it.`,
+      focus: build.build.projectId,
+      act: done,
+    }
+  }
+  if (ideas.length > 0) {
+    const going = ideas.filter((p) => p.status === 'go').length
+    const waiting = ideas.filter((p) => p.status === 'deferred').length
+    const vetoed = ideas.filter((p) => p.status === 'vetoed').length
+    const parts = [going && `${going} ${going === 1 ? 'goes' : 'go'} ahead`, waiting && `${waiting} ${waiting === 1 ? 'waits' : 'wait'}`, vetoed && `${vetoed} vetoed`].filter(Boolean) as string[]
+    return { line: "That's all of them.", detail: `${names(parts)}.`, focus: dreams[dreams.length - 1]!.projectId, act: done }
+  }
+  return null
 }
 
 const shortPath = (text: string) => text.replace(/\/(Users|private\/tmp)\/[^/\s]+/g, '~')

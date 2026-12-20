@@ -180,6 +180,10 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
         await deps.work.start(kind, projectId);
         return json(req, 200, await deps.work.now());
     }
+    if (m === "POST" && pathname === "/now/seen") {
+        deps.work.seen();
+        return json(req, 200, await deps.work.now());
+    }
     if (m === "POST" && pathname === "/now/stop") {
         deps.work.stop();
         return json(req, 200, await deps.work.now());
