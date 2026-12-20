@@ -1,0 +1,116 @@
+import { useEffect, useId, useState } from 'react'
+import { Box, ButtonBase } from '@mui/material'
+import type { Setting, SettingValue } from './engine'
+import { QuietSelect, TextInput } from './ui/fields'
+import { SavedHint, SettingRow, SettingsSection } from './ui/settings'
+import { useSaved } from './ui/useSaved'
+
+const EFFORT_LABELS: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' }
+
+const MODEL_LABELS: Record<string, string> = {
+  'claude-opus-5-5': 'Opus 5.5',
+  'claude-sonnet-5-5': 'Sonnet 5.5',
+  'claude-haiku-5-5': 'Haiku 5.5',
+  'claude-opus-5': 'Opus 5',
+  'claude-sonnet-5': 'Sonnet 5',
+  'claude-fable-5-2': 'Fable 5.2',
+}
+
+const labelOf = (s: Setting, v: SettingValue) => (s.kind === 'effort' ? EFFORT_LABELS[String(v)] : s.kind === 'model' ? MODEL_LABELS[String(v)] : undefined) ?? String(v)
+
+type Change = (path: string, value: SettingValue | null) => Promise<void>
+
+function Control({ setting, id, onChange }: { setting: Setting; id: string; onChange: (value: SettingValue) => void }) {
+  const [draft, setDraft] = useState(String(setting.value))
+  useEffect(() => setDraft(String(setting.value)), [setting.value])
+
+  if (setting.options) {
+    // A model set by hand outside the list still shows as itself
+    const options = setting.options.includes(String(setting.value)) ? setting.options : [String(setting.value), ...setting.options]
+    return (
+      <QuietSelect id={id} value={String(setting.value)} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 200 }}>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {labelOf(setting, o)}
+          </option>
+        ))}
+      </QuietSelect>
+    )
+  }
+  if (setting.kind === 'boolean') {
+    return (
+      <QuietSelect id={id} value={setting.value ? 'on' : 'off'} onChange={(e) => onChange(e.target.value === 'on')} sx={{ minWidth: 120 }}>
+        <option value="on">On</option>
+        <option value="off">Off</option>
+      </QuietSelect>
+    )
+  }
+  const save = () => {
+    const value = setting.kind === 'number' ? Number(draft) : draft.trim()
+    if (value !== setting.value) onChange(value)
+  }
+  return (
+    <TextInput
+      id={id}
+      fullWidth
+      value={draft}
+      type={setting.kind === 'number' ? 'number' : 'text'}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={save}
+      onKeyDown={(e) => e.key === 'Enter' && save()}
+    />
+  )
+}
+
+function Row({ setting, onChange, inProject }: { setting: Setting; onChange: Change; inProject: boolean }) {
+  const id = useId()
+  const [saved, markSaved] = useSaved()
+  const [error, setError] = useState<string>()
+
+  const change = async (value: SettingValue | null) => {
+    setError(undefined)
+    try {
+      await onChange(setting.path, value)
+      markSaved()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+
+  // Where the value comes from, and the way back to the one below it
+  const own = inProject ? setting.origin === 'project' : setting.origin === 'central'
+  const fallback = inProject ? setting.inherited : setting.default
+  const source = inProject ? (own ? 'Set for this project' : 'From your central settings') : own ? undefined : 'Default'
+
+  return (
+    <SettingRow label={setting.label} hint={setting.description} labelFor={id} status={error ? <Box sx={{ mt: 0.5, color: 'primary.main', fontSize: '0.75rem' }} role="alert">{error}</Box> : <SavedHint shown={saved} text="Saved" />}>
+      <Control setting={setting} id={id} onChange={(v) => void change(v)} />
+      <Box sx={{ mt: 0.5, display: 'flex', gap: 1, alignItems: 'center', fontSize: '0.75rem', color: 'text.secondary', minHeight: 18 }}>
+        {source && <span>{source}</span>}
+        {own && fallback !== undefined && (
+          <ButtonBase onClick={() => void change(null)} sx={{ fontSize: 'inherit', color: 'text.secondary', textDecoration: 'underline', '&:hover': { color: 'text.primary' } }}>
+            {inProject ? `Use central (${labelOf(setting, fallback)})` : `Reset to ${labelOf(setting, fallback)}`}
+          </ButtonBase>
+        )}
+      </Box>
+    </SettingRow>
+  )
+}
+
+/** Settings as rows, one section per group, each saving on its own */
+export function SettingRows({ settings, onChange, inProject = false }: { settings: Setting[]; onChange: Change; inProject?: boolean }) {
+  const groups = [...new Set(settings.map((s) => s.group))]
+  return (
+    <>
+      {groups.map((group) => (
+        <SettingsSection key={group} title={group}>
+          {settings
+            .filter((s) => s.group === group)
+            .map((s) => (
+              <Row key={s.path} setting={s} onChange={onChange} inProject={inProject} />
+            ))}
+        </SettingsSection>
+      ))}
+    </>
+  )
+}

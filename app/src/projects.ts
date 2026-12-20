@@ -49,3 +49,14 @@ export async function createProject(input: NewProject): Promise<Project> {
   await load()
   return project
 }
+
+export async function updateProject(id: number, patch: Partial<NewProject>): Promise<Project> {
+  const project = await engine.updateProject(id, patch)
+  await load()
+  return project
+}
+
+export async function deleteProject(id: number): Promise<void> {
+  await engine.deleteProject(id)
+  await load()
+}

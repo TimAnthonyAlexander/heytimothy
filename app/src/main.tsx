@@ -3,7 +3,10 @@ import { createRoot } from 'react-dom/client'
 import { CssBaseline, ThemeProvider } from '@mui/material'
 import { createHashRouter, Navigate, RouterProvider } from 'react-router'
 import '@fontsource-variable/inter'
+import { ProjectLayout } from './ProjectLayout'
 import { ProjectPage } from './ProjectPage'
+import { ProjectSettingsPage } from './ProjectSettings'
+import { SettingsPage } from './SettingsPage'
 import { Shell, type RouteHandle } from './Shell'
 import { MODE_STORAGE_KEY, theme } from './theme'
 import { EmptyState } from './ui/EmptyState'
@@ -22,8 +25,16 @@ const router = createHashRouter([
       { path: 'freeze', ...page('Weekly freeze', 'Nothing to decide yet. What Timothy builds and plans for your projects shows up here.') },
       { path: 'presentation', ...page('Presentation', "This week's presentation shows up here once Timothy has built something.") },
       { path: 'money', ...page('Money', "Your projects' allowances and what Timothy spent show up here.") },
-      { path: 'settings', ...page('Settings', 'Nothing to set yet.') },
-      { path: 'projects/:id', element: <ProjectPage />, handle: { project: true } satisfies RouteHandle },
+      { path: 'settings', element: <SettingsPage />, handle: { title: 'Settings' } satisfies RouteHandle },
+      {
+        path: 'projects/:id',
+        element: <ProjectLayout />,
+        handle: { project: true } satisfies RouteHandle,
+        children: [
+          { index: true, element: <ProjectPage /> },
+          { path: 'settings', element: <ProjectSettingsPage />, handle: { title: 'Settings' } satisfies RouteHandle },
+        ],
+      },
       { path: '*', element: <Navigate to="/freeze" replace /> },
     ],
   },

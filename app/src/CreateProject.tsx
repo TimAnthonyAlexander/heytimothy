@@ -12,7 +12,7 @@ const ERRORS: Record<string, string> = {
   doc_folders_not_a_folder: 'One of the document folders no longer exists.',
 }
 
-const shortPath = (path: string) => path.replace(/^\/Users\/[^/]+/, '~')
+export const shortPath = (path: string) => path.replace(/^\/Users\/[^/]+/, '~')
 
 const chip = {
   display: 'inline-flex',
@@ -28,7 +28,7 @@ const chip = {
   '& svg': { color: 'text.secondary', flexShrink: 0 },
 } as const
 
-function Chips({ items, icon: Icon, label, onRemove }: { items: string[]; icon: typeof Folder; label: (s: string) => string; onRemove: (s: string) => void }) {
+export function Chips({ items, icon: Icon, label, onRemove }: { items: string[]; icon: typeof Folder; label: (s: string) => string; onRemove: (s: string) => void }) {
   return (
     <>
       {items.map((item) => (
@@ -47,7 +47,7 @@ function Chips({ items, icon: Icon, label, onRemove }: { items: string[]; icon: 
 }
 
 /** A folder from the system's picker in the app; in a plain browser, a typed path */
-async function pickFolders(): Promise<string[]> {
+export async function pickFolders(): Promise<string[]> {
   if (!isTauri()) {
     const typed = window.prompt('Folder path')
     return typed?.trim() ? [typed.trim()] : []

@@ -76,7 +76,33 @@ export type Proposal = { id: number; dreamRunId: number; title: string; what: st
 
 export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: DreamRun[] }
 
+export type SettingValue = string | number | boolean
+
+export type Setting = {
+  path: string
+  group: string
+  label: string
+  description: string
+  kind: 'model' | 'effort' | 'url' | 'text' | 'choice' | 'number' | 'boolean'
+  default: SettingValue
+  perProject: boolean
+  options?: string[]
+  value: SettingValue
+  origin: 'default' | 'central' | 'project'
+  // What the project gets without its own value (project settings only)
+  inherited?: SettingValue
+}
+
+const put = (path: string, value: SettingValue | null) => ({ method: 'PUT', body: JSON.stringify({ path, value }) })
+
 export const engine = {
+  settings: () => request<{ settings: Setting[] }>('/settings').then((r) => r.settings),
+  setSetting: (path: string, value: SettingValue | null) => request<{ settings: Setting[] }>('/settings', put(path, value)).then((r) => r.settings),
+  projectSettings: (id: number) => request<{ settings: Setting[] }>(`/projects/${id}/settings`).then((r) => r.settings),
+  setProjectSetting: (id: number, path: string, value: SettingValue | null) =>
+    request<{ settings: Setting[] }>(`/projects/${id}/settings`, put(path, value)).then((r) => r.settings),
+  updateProject: (id: number, patch: Partial<NewProject>) => request<{ project: Project }>(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }).then((r) => r.project),
+  deleteProject: (id: number) => request<{ deleted: boolean }>(`/projects/${id}`, { method: 'DELETE' }),
   health: () => request<Health>('/health'),
   talk: (message: string) => request<TalkReply>('/talk', { method: 'POST', body: JSON.stringify({ message }) }),
   projects: () => request<{ projects: Project[] }>('/projects').then((r) => r.projects),

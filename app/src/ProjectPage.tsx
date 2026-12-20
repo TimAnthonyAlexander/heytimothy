@@ -96,9 +96,8 @@ export function ProjectPage() {
   const canDream = page.project.codeFolders.length + page.project.docFolders.length > 0
 
   return (
-    <Box sx={{ px: 5, pt: 5, pb: 8 }}>
-      <Box sx={{ maxWidth: 820, mx: 'auto' }}>
-        <Typography variant="h1">{page.project.name}</Typography>
+    <Box>
+      <Box>
         <Facts page={page} />
 
         <Box sx={{ mt: 5, display: 'flex', alignItems: 'center', gap: 2 }}>

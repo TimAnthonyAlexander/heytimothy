@@ -15,6 +15,7 @@ export interface SettingDef {
     readonly default: string | number | boolean;
     // Settings a single project may set differently from the central value
     readonly perProject: boolean;
+    // What the page offers; for a model, a suggestion list (any Claude id is accepted)
     readonly options?: readonly string[];
     readonly min?: number;
     readonly max?: number;
@@ -29,6 +30,7 @@ export const SETTINGS: readonly SettingDef[] = [
         label: "Dreamer model",
         description: "Reads a project and comes up with ideas.",
         kind: "model",
+        options: CLAUDE_MODELS,
         default: "claude-opus-5-5",
         perProject: true,
     },
@@ -38,6 +40,7 @@ export const SETTINGS: readonly SettingDef[] = [
         label: "Dreamer effort",
         description: "How hard the dreamer thinks. Higher is better and uses more of your plan.",
         kind: "effort",
+        options: ALL_EFFORTS,
         default: "high",
         perProject: true,
     },
@@ -47,6 +50,7 @@ export const SETTINGS: readonly SettingDef[] = [
         label: "Talk model",
         description: "Answers you in Talk to Timothy.",
         kind: "model",
+        options: CLAUDE_MODELS,
         default: "claude-opus-5-5",
         perProject: false,
     },
@@ -56,6 +60,7 @@ export const SETTINGS: readonly SettingDef[] = [
         label: "Talk effort",
         description: "How hard Timothy thinks before he answers you.",
         kind: "effort",
+        options: ALL_EFFORTS,
         default: "high",
         perProject: false,
     },
