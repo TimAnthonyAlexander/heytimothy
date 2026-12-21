@@ -68,6 +68,18 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - Rules for how work is done in a project (branches, git, what's allowed) are the project owner's. They must be configurable, never decided by the assistant.
 - Approvals: Tim doesn't like them. Only big decisions are asked about; some business decisions may be. (?)
 
+### When Timothy works, and staying out of the user's way (2026-12-21)
+- The user must always be able to see when Timothy will work on his own, and be able to make him do nothing until a given time ("don't use my tokens today, maybe tomorrow").
+- Daytime work is what most users will use. Timothy works in the background on projects the user isn't touching, while the user works on another project. It must never take the foreground.
+- Timothy keeps the Mac awake (caffeinate) while he works. If the process can start, the laptop is open, so he may work; people don't leave laptops open at night unless they want it to run.
+- Battery: he works only on power or above 60%, and never goes below 30% (he pauses then). (?)
+- Checking whether the user has the project's local env open in the browser is fine for Tim personally. A pinned or forgotten tab must never leave a project out forever; how to judge it is open, to be handled with nuance.
+- A new connection to a dev server while Timothy is already working never pauses him: it could be the user watching him, or an accident. Opening the local env just before starting him is normal too (try what he built, then tell him to start), so it must never make him refuse.
+- While Timothy works, a small widget appears top right: "Timothy is working on lairner". It can be hidden (it comes back via the macOS menu bar item). It must not be ugly; keep it simple. Liquid Glass would be nice, not required.
+- The widget and the app get a Pause work button while he works: Ye puts its work away and makes sure the user can continue with whatever they want, optionally with "I just need X minutes" so Timothy knows when he can come back.
+- Old uncommitted changes: Timothy can ask (e.g. in the widget) "Are you working on this? The changes are three days old", and the user says leave them alone, or put them aside carefully so he can work. How old uncommitted work must be before it counts as possibly stale is a setting.
+- Put-aside changes are **not** put back automatically: often that work was for later anyway. Timothy asks: "You have some stuff set aside, want me to put it back? It's just 2 edits in X, Y and Z."
+
 ### Decisions, boards, advisors
 - The harness can consult advisors whenever a decision isn't clear, including how important a possibly needed business change feels.
 - The more important an issue is judged to be, the more it moves from a single advisor to a board of different models that vote.
