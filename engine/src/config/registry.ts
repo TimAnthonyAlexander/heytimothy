@@ -172,6 +172,15 @@ export const SETTINGS: readonly SettingDef[] = [
         perProject: false,
     },
     {
+        path: "dream.direction",
+        group: "Dreaming",
+        label: "Direction",
+        description: "Where you'd like his ideas to go, in your words, like \"try more subscription stuff\". Empty: wherever the code leads.",
+        kind: "text",
+        default: "",
+        perProject: true,
+    },
+    {
         path: "models.dreamer.model",
         group: "Models",
         label: "Dreamer model",

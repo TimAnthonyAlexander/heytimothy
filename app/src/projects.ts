@@ -9,6 +9,11 @@ const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((l) => l())
 
 let loading: Promise<void> | undefined
+/** Loads the list again (after Timothy changed something in Talk) */
+export function reloadProjects() {
+  return load()
+}
+
 function load() {
   loading ??= engine
     .projects()

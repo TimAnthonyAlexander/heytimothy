@@ -6,6 +6,7 @@ import { engine, type Build, type ProjectPage as Page, type Proposal } from './e
 import { IdeaRow } from './IdeaRow'
 import { setNow, useNow } from './now'
 import { switchProject, useProjects } from './projects'
+import { useOnChange } from './talkContext'
 import { EmptyState } from './ui/EmptyState'
 import { Lyrics } from './ui/Lyrics'
 import { Presence, type Mood } from './ui/Presence'
@@ -83,6 +84,7 @@ export function ProjectPage() {
     firstLine.current = undefined
     void load()
   }, [load])
+  useOnChange(load)
 
   const doing = now?.doing
   const here = doing?.kind === 'building' ? doing.projectId === id : doing?.kind === 'dreaming' ? doing.projectIds.includes(id) : false

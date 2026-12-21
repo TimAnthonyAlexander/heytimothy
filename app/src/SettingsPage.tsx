@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Box, Typography } from '@mui/material'
 import { engine, type Setting } from './engine'
 import { SettingRows } from './SettingRows'
+import { useOnChange } from './talkContext'
 
 /** Central settings: what every project gets unless it sets its own */
 export function SettingsPage() {
   const [settings, setSettings] = useState<Setting[] | null>(null)
   const [error, setError] = useState<string>()
 
-  useEffect(() => {
-    engine.settings().then(setSettings, (e: Error) => setError(e.message))
-  }, [])
+  const load = useCallback(() => void engine.settings().then(setSettings, (e: Error) => setError(e.message)), [])
+  useEffect(load, [load])
+  useOnChange(load)
 
   return (
     <Box sx={{ px: 5, pt: 5, pb: 8 }}>

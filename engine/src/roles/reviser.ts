@@ -1,7 +1,8 @@
-import type { NewProposal, Project, Proposal } from "../store.ts";
+import type { SettingsService } from "../settings.ts";
+import type { NewProposal, Project, Proposal, Store } from "../store.ts";
 import { projectReadTools, type ProjectScope } from "../tools/projectFiles.ts";
 import { parseProposal, PROPOSAL_SCHEMA } from "./dreamer.ts";
-import type { Role, RoleModel } from "./runner.ts";
+import { runRole, type Role, type RoleModel } from "./runner.ts";
 
 const SYSTEM = `You rework one proposal for Hey Timothy, a stakeholder in one person's software projects. The owner liked the idea but wants something changed, and told you what.
 
@@ -33,3 +34,20 @@ export const reviserRole = (choice: RoleModel): Role<ProjectScope, NewProposal> 
         parse: (input) => parseProposal(input, "The proposal"),
     },
 });
+
+/** The owner's feedback goes to a reviser, which rewrites the proposal itself; the reworked proposal, or why there's none */
+export async function rework(
+    proposal: Proposal,
+    feedback: string,
+    deps: { readonly store: Store; readonly config: SettingsService; readonly signal?: AbortSignal },
+): Promise<{ proposal: Proposal } | { error: string }> {
+    const project = deps.store.getProject(proposal.projectId)!;
+    const settings = deps.config.effective(project.id);
+    const out = await runRole(reviserRole(settings.models.dreamer), reviserPrompt(project, proposal, feedback), project, {
+        baseUrl: settings.dario.baseUrl,
+        store: deps.store,
+        signal: deps.signal,
+    });
+    if (!out.result) return { error: out.error ?? "No reworked proposal came back." };
+    return { proposal: deps.store.reviseProposal(proposal.id, out.result)! };
+}

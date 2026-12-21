@@ -12,11 +12,15 @@ export type Health = {
   llmCalls: number
 }
 
-export type TalkReply = {
-  text: string
-  model: string
-  usage: { inputTokens: number; outputTokens: number }
-}
+/** Something Timothy did for you in Talk, shown under his reply */
+export type TalkAction = { id: number; text: string; undoable: boolean; undone: boolean }
+
+export type TalkMessage = { id: number; role: 'you' | 'timothy'; text: string; at: string; error: string | null; actions: TalkAction[] }
+
+export type Conversation = { id: number; messages: TalkMessage[] }
+
+/** Which page you're looking at, sent with each message so "this one" means something */
+export type Looking = { path: string; projectId?: number; ideaId?: number }
 
 export class EngineError extends Error {}
 
@@ -234,7 +238,11 @@ export const engine = {
   deleteProject: (id: number) => request<{ deleted: boolean }>(`/projects/${id}`, { method: 'DELETE' }),
   switchProject: (id: number, on: boolean) => request<{ project: Project; now: Now }>(`/projects/${id}/on`, { method: 'PUT', body: JSON.stringify({ on }) }),
   health: () => request<Health>('/health'),
-  talk: (message: string) => request<TalkReply>('/talk', { method: 'POST', body: JSON.stringify({ message }) }),
+  conversation: () => request<{ conversation: Conversation }>('/talk').then((r) => r.conversation),
+  talk: (message: string, page: Looking) =>
+    request<{ conversation: Conversation }>('/talk', { method: 'POST', body: JSON.stringify({ message, page }) }).then((r) => r.conversation),
+  newConversation: () => request<{ conversation: Conversation }>('/talk/new', post).then((r) => r.conversation),
+  undoTalkAction: (id: number) => request<{ conversation: Conversation }>(`/talk/actions/${id}/undo`, post).then((r) => r.conversation),
   projects: () => request<{ projects: Project[] }>('/projects').then((r) => r.projects),
   createProject: (input: NewProject) => request<{ project: Project }>('/projects', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.project),
   project: (id: number) => request<ProjectPage>(`/projects/${id}`),

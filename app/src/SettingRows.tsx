@@ -105,7 +105,7 @@ function Row({ setting, onChange, inProject }: { setting: Setting; onChange: Cha
         {source && <span>{source}</span>}
         {own && fallback !== undefined && (
           <ButtonBase onClick={() => void change(null)} sx={{ fontSize: 'inherit', fontWeight: 550, color: 'primary.main', borderRadius: 1, '&:hover': { color: 'primary.dark' } }}>
-            {inProject ? `Use central (${labelOf(setting, fallback)})` : `Reset to ${labelOf(setting, fallback)}`}
+            {fallback === '' ? (inProject ? 'Use central (none)' : 'Clear') : inProject ? `Use central (${labelOf(setting, fallback)})` : `Reset to ${labelOf(setting, fallback)}`}
           </ButtonBase>
         )}
       </Box>

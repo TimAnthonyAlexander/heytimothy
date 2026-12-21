@@ -121,10 +121,15 @@ describe("server", () => {
         dario.play([{ reply: [{ type: "thinking", thinking: "Greet him.", signature: "s" }, { type: "text", text: "Hello from the fake." }] }]);
         const res = await call("/talk", { method: "POST", body: JSON.stringify({ message: "  Hi Timothy  " }) });
         expect(res.status).toBe(200);
-        expect(await res.json()).toMatchObject({ text: "Hello from the fake.", model: "claude-opus-5-5" });
+        const { conversation } = (await res.json()) as { conversation: { messages: { role: string; text: string }[] } };
+        expect(conversation.messages.map((m) => [m.role, m.text])).toEqual([
+            ["you", "Hi Timothy"],
+            ["timothy", "Hello from the fake."],
+        ]);
         const sent = dario.requests[0]!;
+        expect(sent.model).toBe("claude-opus-5-5");
         expect(sent.thinking).toEqual({ type: "adaptive", display: "summarized" });
-        expect(sent.messages[0]!.content[0]).toMatchObject({ text: "Hi Timothy" });
+        expect(sent.messages[0]!.content[1]).toMatchObject({ text: "Hi Timothy" });
     });
 
     test("talk without a message is a 400", async () => {
@@ -142,11 +147,13 @@ describe("server", () => {
         await call("/settings", { method: "PUT", body: JSON.stringify({ path: "models.talk.effort", value: null }) });
     });
 
-    test("dario refusing is a 502 and still recorded", async () => {
+    test("dario refusing is recorded and kept as a failed reply", async () => {
         const before = deps.store.llmCallCount();
         dario.play([{ status: 400, message: "model not found" }]);
         const res = await call("/talk", { method: "POST", body: JSON.stringify({ message: "Hi" }) });
-        expect(res.status).toBe(502);
+        expect(res.status).toBe(200);
+        const { conversation } = (await res.json()) as { conversation: { messages: { text: string; error: string | null }[] } };
+        expect(conversation.messages.at(-1)).toMatchObject({ text: "", error: "model not found" });
         expect(deps.store.llmCallCount()).toBe(before + 1);
     });
 });

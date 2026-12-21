@@ -33,7 +33,7 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
     const trail = trailKey("dream", run.id);
     const roots = [...project.codeFolders, ...project.docFolders];
     const abort = new AbortController();
-    const done = runRole(dreamerRole(settings.models.dreamer), dreamerPrompt({ project, earlierTitles }), project, {
+    const done = runRole(dreamerRole(settings.models.dreamer), dreamerPrompt({ project, earlierTitles, direction: settings.dream.direction }), project, {
         baseUrl: settings.dario.baseUrl,
         store: deps.store,
         signal: abort.signal,

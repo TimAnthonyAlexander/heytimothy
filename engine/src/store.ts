@@ -152,6 +152,29 @@ const MIGRATIONS: readonly string[] = [
     );`,
     // A project you switched off: Timothy leaves it alone, no dreams and no builds
     `ALTER TABLE project ADD COLUMN off INTEGER NOT NULL DEFAULT 0`,
+    // Talk to Timothy: conversations, their messages (a reply with the tools it used, compact)
+    // and what he did for you, with what undoes it
+    `CREATE TABLE talk_conversation (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        started_at TEXT NOT NULL
+    );
+    CREATE TABLE talk_message (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        conversation_id INTEGER NOT NULL REFERENCES talk_conversation(id) ON DELETE CASCADE,
+        at TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('you', 'timothy')),
+        text TEXT NOT NULL,
+        page TEXT,
+        tools TEXT NOT NULL DEFAULT '[]',
+        error TEXT
+    );
+    CREATE TABLE talk_action (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        message_id INTEGER NOT NULL REFERENCES talk_message(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        undo TEXT,
+        undone_at TEXT
+    );`,
 ];
 
 export type ProposalKind = "fix" | "feature" | "business";
@@ -367,6 +390,44 @@ const toDreamRun = (r: Record<string, unknown>): DreamRun => ({
     inputTokens: r.input_tokens as number,
     outputTokens: r.output_tokens as number,
     auto: r.auto === 1,
+});
+
+/** A tool a Talk reply used, kept short */
+export interface TalkToolCall {
+    readonly name: string;
+    readonly input: unknown;
+    readonly result: string;
+    readonly error?: boolean;
+}
+
+/** Something Timothy did for you in Talk; `undo` is what reverses it, when anything does */
+export interface TalkAction {
+    readonly id: number;
+    readonly messageId: number;
+    readonly text: string;
+    readonly undo: unknown;
+    readonly undoneAt: string | null;
+}
+
+export interface TalkMessage {
+    readonly id: number;
+    readonly conversationId: number;
+    readonly at: string;
+    readonly role: "you" | "timothy";
+    readonly text: string;
+    // What you were looking at when you sent it
+    readonly page: unknown;
+    readonly tools: readonly TalkToolCall[];
+    readonly error: string | null;
+    readonly actions: readonly TalkAction[];
+}
+
+const toTalkAction = (r: Record<string, unknown>): TalkAction => ({
+    id: r.id as number,
+    messageId: r.message_id as number,
+    text: r.text as string,
+    undo: r.undo ? JSON.parse(r.undo as string) : null,
+    undoneAt: (r.undone_at as string | null) ?? null,
 });
 
 export interface LlmCallRecord {
@@ -778,6 +839,69 @@ export class Store {
         const q = (table: string) =>
             (this.db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE auto = 1 AND started_at >= $since AND started_at < $until`).get({ since, until }) as { n: number }).n;
         return q("build") + q("dream_run");
+    }
+
+    /** The conversation Talk shows: the newest one, started if there's none */
+    currentConversation(): number {
+        const row = this.db.query("SELECT id FROM talk_conversation ORDER BY id DESC LIMIT 1").get() as { id: number } | null;
+        return row?.id ?? this.newConversation();
+    }
+
+    newConversation(): number {
+        return (this.db.query("INSERT INTO talk_conversation (started_at) VALUES ($at) RETURNING id").get({ at: now() }) as { id: number }).id;
+    }
+
+    addTalkMessage(m: { conversationId: number; role: TalkMessage["role"]; text: string; page?: unknown; tools?: readonly TalkToolCall[]; error?: string | null }): number {
+        return (
+            this.db
+                .query(
+                    `INSERT INTO talk_message (conversation_id, at, role, text, page, tools, error)
+                     VALUES ($conversationId, $at, $role, $text, $page, $tools, $error) RETURNING id`,
+                )
+                .get({
+                    conversationId: m.conversationId,
+                    at: now(),
+                    role: m.role,
+                    text: m.text,
+                    page: m.page == null ? null : JSON.stringify(m.page),
+                    tools: JSON.stringify(m.tools ?? []),
+                    error: m.error ?? null,
+                }) as { id: number }
+        ).id;
+    }
+
+    addTalkAction(messageId: number, text: string, undo: unknown): void {
+        this.db.query("INSERT INTO talk_action (message_id, text, undo) VALUES ($messageId, $text, $undo)").run({ messageId, text, undo: undo == null ? null : JSON.stringify(undo) });
+    }
+
+    /** A conversation's newest messages, oldest first, each with its actions */
+    talkMessages(conversationId: number, limit = 200): TalkMessage[] {
+        const rows = (this.db.query("SELECT * FROM talk_message WHERE conversation_id = $conversationId ORDER BY id DESC LIMIT $limit").all({ conversationId, limit }) as Record<string, unknown>[]).reverse();
+        const actions = (
+            this.db
+                .query("SELECT talk_action.* FROM talk_action JOIN talk_message ON talk_message.id = talk_action.message_id WHERE conversation_id = $conversationId ORDER BY talk_action.id")
+                .all({ conversationId }) as Record<string, unknown>[]
+        ).map(toTalkAction);
+        return rows.map((r) => ({
+            id: r.id as number,
+            conversationId: r.conversation_id as number,
+            at: r.at as string,
+            role: r.role as TalkMessage["role"],
+            text: r.text as string,
+            page: r.page ? JSON.parse(r.page as string) : null,
+            tools: JSON.parse(r.tools as string) as TalkToolCall[],
+            error: (r.error as string | null) ?? null,
+            actions: actions.filter((a) => a.messageId === r.id),
+        }));
+    }
+
+    getTalkAction(id: number): TalkAction | null {
+        const row = this.db.query("SELECT * FROM talk_action WHERE id = $id").get({ id }) as Record<string, unknown> | null;
+        return row ? toTalkAction(row) : null;
+    }
+
+    markTalkActionUndone(id: number): void {
+        this.db.query("UPDATE talk_action SET undone_at = $at WHERE id = $id").run({ id, at: now() });
     }
 
     llmCallCount(): number {

@@ -3,6 +3,7 @@ import { Box, ButtonBase, Typography } from '@mui/material'
 import { keyframes } from '@emotion/react'
 import { engine, type Bar, type Decision, type FreezeOverview, type Proposal } from './engine'
 import { Answer, IdeaRow, KIND } from './IdeaRow'
+import { useIdeaInView, useOnChange } from './talkContext'
 import { QuietSelect, TextInput } from './ui/fields'
 import { Mark } from './ui/Mark'
 import { Presence } from './ui/Presence'
@@ -235,6 +236,19 @@ export function FreezePage() {
   useEffect(() => {
     void load()
   }, [load])
+  // Decided from Talk: the walk's ideas take the new state too
+  useOnChange(
+    useCallback(
+      () =>
+        void engine.freeze().then((d) => {
+          setData(d)
+          const fresh = new Map(d.projects.flatMap((x) => [...x.waiting, ...x.decided]).map((p) => [p.id, p]))
+          setWalk((w) => w && w.map((item) => ({ ...item, p: fresh.get(item.p.id) ?? item.p })))
+        }, () => {}),
+      [],
+    ),
+  )
+  useIdeaInView(walk && at < walk.length ? walk[at]!.p.id : null)
 
   const act = (call: () => Promise<FreezeOverview>) => async () => {
     setError(undefined)

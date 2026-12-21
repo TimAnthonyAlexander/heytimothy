@@ -30,11 +30,14 @@ Read selectively: start from the folder layout, then follow the code that looks 
 export interface DreamerInput {
     readonly project: Project;
     readonly earlierTitles: readonly string[];
+    // The owner's direction for ideas, in their words
+    readonly direction?: string;
 }
 
-export const dreamerPrompt = ({ project, earlierTitles }: DreamerInput): string =>
+export const dreamerPrompt = ({ project, earlierTitles, direction }: DreamerInput): string =>
     [
         `Project: ${project.name}`,
+        ...(direction?.trim() ? [`The owner's direction for ideas: ${direction.trim()}\nLook in that direction first; the code still decides what makes sense.`] : []),
         project.people.length ? `People: ${project.people.join(", ")}` : "People: just the owner",
         project.codeFolders.length ? `Code folders:\n${project.codeFolders.join("\n")}` : "Code folders: none",
         project.docFolders.length ? `Document folders:\n${project.docFolders.join("\n")}` : "Document folders: none",

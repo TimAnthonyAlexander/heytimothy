@@ -1,23 +1,20 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute, normalize } from "node:path";
 import { AsideError, type Aside } from "./aside.ts";
-import { callClaude, darioHealth, DarioError, textOf } from "./dario.ts";
+import { darioHealth } from "./dario.ts";
 import { BuildError, type BuildService } from "./builds.ts";
 import { DreamError, startDream } from "./dreams.ts";
-import { reviserPrompt, reviserRole } from "./roles/reviser.ts";
-import { runRole } from "./roles/runner.ts";
+import { rework as reworkProposal } from "./roles/reviser.ts";
 import { FreezeError, type Decision, type FreezeService } from "./freeze.ts";
 import { SettingsError, type SettingsService } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
+import { conversation, talk as talkTo, TalkError, undoAction, type Looking } from "./talk.ts";
 import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
-export const ENGINE_VERSION = "0.4.0";
+export const ENGINE_VERSION = "0.5.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server.
 const ALLOWED_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "http://localhost:1420", "http://127.0.0.1:1420"]);
-
-const TALK_SYSTEM =
-    "You are Timothy, a stakeholder in the user's software projects. You propose; the user decides. Answer in at most two short sentences.";
 
 export interface EngineDeps {
     readonly config: SettingsService;
@@ -87,35 +84,23 @@ const settingChange = (body: Record<string, unknown>): { path: string; value: un
     return { path: body.path, value: body.value };
 };
 
+/** Which page you're on, as the app sends it with a message */
+const parseLooking = (v: unknown): Looking | null => {
+    if (v === undefined || v === null) return null;
+    const l = v as Record<string, unknown>;
+    if (typeof v !== "object" || typeof l.path !== "string" || l.path.length > 300) throw new BadRequest("page_invalid");
+    const id = (x: unknown) => (typeof x === "number" && Number.isInteger(x) ? x : undefined);
+    return { path: l.path, projectId: id(l.projectId), ideaId: id(l.ideaId) };
+};
+
 async function talk(req: Request, deps: EngineDeps): Promise<Response> {
     const body = await readBody(req);
     const message = typeof body.message === "string" ? body.message.trim() : "";
     if (!message) return json(req, 400, { error: "message_required" });
     if (message.length > 4000) return json(req, 400, { error: "message_too_long" });
-
-    const settings = deps.config.effective();
-    const { model, effort } = settings.models.talk;
-    const started = performance.now();
-    try {
-        const reply = await callClaude({
-            baseUrl: settings.dario.baseUrl,
-            model,
-            effort,
-            thinking: true,
-            system: TALK_SYSTEM,
-            messages: [{ role: "user", content: [{ type: "text", text: message }] }],
-            maxTokens: 16_000,
-            signal: req.signal,
-        });
-        deps.store.recordLlmCall({ purpose: "talk", model: reply.model, ...reply.usage, durationMs: Math.round(performance.now() - started), ok: true });
-        return json(req, 200, { text: textOf(reply.content), model: reply.model, usage: reply.usage });
-    } catch (e) {
-        deps.store.recordLlmCall({ purpose: "talk", model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, durationMs: Math.round(performance.now() - started), ok: false });
-        return json(req, e instanceof DarioError ? 502 : 500, { error: "llm_failed", detail: (e as Error).message });
-    }
+    return json(req, 200, { conversation: await talkTo(deps, message, parseLooking(body.page), req.signal) });
 }
 
-// The owner's feedback goes to a reviser, which rewrites the proposal itself
 async function rework(req: Request, id: number, deps: EngineDeps): Promise<Response> {
     const proposal = deps.store.getProposal(id);
     if (!proposal) return json(req, 404, { error: "proposal_not_found" });
@@ -123,16 +108,9 @@ async function rework(req: Request, id: number, deps: EngineDeps): Promise<Respo
     const feedback = typeof body.feedback === "string" ? body.feedback.trim() : "";
     if (!feedback) return json(req, 400, { error: "feedback_required" });
     if (feedback.length > 4000) return json(req, 400, { error: "feedback_too_long" });
-
-    const project = deps.store.getProject(proposal.projectId)!;
-    const settings = deps.config.effective(project.id);
-    const out = await runRole(reviserRole(settings.models.dreamer), reviserPrompt(project, proposal, feedback), project, {
-        baseUrl: settings.dario.baseUrl,
-        store: deps.store,
-        signal: req.signal,
-    });
-    if (!out.result) return json(req, 502, { error: "rework_failed", detail: out.error ?? "No reworked proposal came back." });
-    return json(req, 200, { proposal: deps.store.reviseProposal(id, out.result) });
+    const out = await reworkProposal(proposal, feedback, { store: deps.store, config: deps.config, signal: req.signal });
+    if ("error" in out) return json(req, 502, { error: "rework_failed", detail: out.error });
+    return json(req, 200, { proposal: out.proposal });
 }
 
 async function route(req: Request, deps: EngineDeps): Promise<Response> {
@@ -142,7 +120,17 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
     if (m === "GET" && pathname === "/health") {
         return json(req, 200, { ok: true, version: ENGINE_VERSION, dario: await darioHealth(deps.config.effective().dario.baseUrl), llmCalls: deps.store.llmCallCount() });
     }
-    if (m === "POST" && pathname === "/talk") return talk(req, deps);
+    if (pathname === "/talk") {
+        if (m === "GET") return json(req, 200, { conversation: conversation(deps.store) });
+        if (m === "POST") return talk(req, deps);
+    }
+    if (m === "POST" && pathname === "/talk/new") {
+        // An empty one is new enough
+        if (deps.store.talkMessages(deps.store.currentConversation(), 1).length > 0) deps.store.newConversation();
+        return json(req, 200, { conversation: conversation(deps.store) });
+    }
+    const undo = pathname.match(/^\/talk\/actions\/(\d+)\/undo$/);
+    if (m === "POST" && undo) return json(req, 200, { conversation: await undoAction(deps, Number(undo[1])) });
 
     if (pathname === "/settings") {
         if (m === "GET") return json(req, 200, { settings: deps.config.describe() });
@@ -286,6 +274,7 @@ export const handle = async (req: Request, deps: EngineDeps): Promise<Response> 
         if (e instanceof BuildError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         if (e instanceof WorkError) return json(req, 409, { error: e.code, detail: e.message });
         if (e instanceof AsideError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
+        if (e instanceof TalkError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         throw e;
     }
 };

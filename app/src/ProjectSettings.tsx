@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useState, type KeyboardEvent } from 'react'
 import { Box, Button, InputBase, Typography } from '@mui/material'
 import { FileText, Folder, Plus, User } from 'lucide-react'
 import { useNavigate, useParams } from 'react-router'
@@ -6,6 +6,7 @@ import { Chips, pickFolders, shortPath } from './CreateProject'
 import { engine, type Project, type Setting } from './engine'
 import { deleteProject, updateProject } from './projects'
 import { SettingRows } from './SettingRows'
+import { useOnChange } from './talkContext'
 import { TextInput } from './ui/fields'
 import { SavedHint, SettingRow, SettingsSection } from './ui/settings'
 import { useSaved } from './ui/useSaved'
@@ -145,6 +146,7 @@ export function ProjectSettingsPage() {
     engine.project(projectId).then((p) => setProject(p.project), (e: Error) => setError(e.message))
     engine.projectSettings(projectId).then(setSettings, (e: Error) => setError(e.message))
   }, [projectId])
+  useOnChange(useCallback(() => void engine.projectSettings(projectId).then(setSettings, () => {}), [projectId]))
 
   return (
     <Box sx={{ maxWidth: 640 }}>
