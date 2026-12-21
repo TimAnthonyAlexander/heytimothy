@@ -126,7 +126,7 @@ export function SettingsPage() {
               scope={{}}
               top={section.id === 'plan' ? <PlanReadout usage={usage} /> : undefined}
               notes={{
-                'auto.enabled': now ? whenLine(now.next) : null,
+                'auto.enabled': now ? whenLine(now.next, new Date(), !!now.session) : null,
                 'usage.dayFiveHour': percentNote(usage?.fiveHour, usage),
                 'usage.nightFiveHour': percentNote(usage?.fiveHour, usage),
                 'usage.week': percentNote(usage?.week, usage),

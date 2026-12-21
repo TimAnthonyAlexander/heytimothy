@@ -125,10 +125,11 @@ describe("start working", () => {
         expect((await deps.work.now()).queue.map((q) => q.proposal.title)).toEqual(["Two", "Comments"]);
     });
 
-    test("while Ye builds, its steps show on the Now page, newest first; they're gone when it's done", async () => {
+    test("while Ye builds, its steps show on the Now page in plain words, newest first, with a tally; they're gone when it's done", async () => {
         let release = () => {};
         const deps = testDeps({}, "t", (job) => {
             job.onTool?.("Read", { path: `${job.cwd}/app.ts` });
+            job.onTool?.("Read", { path: `${job.cwd}/db.ts` });
             job.onTool?.("Bash", { command: "bun test" });
             return new Promise((r) => (release = () => void branchCommitReturn(job.cwd, "timothy/1").then(() => r(done))));
         });
@@ -138,10 +139,16 @@ describe("start working", () => {
         await deps.work.start("work");
         await until(() => deps.store.runningBuild() !== null);
         const running = await deps.work.now();
-        expect(running.trail.map((s) => s.text)).toEqual(["Running bun test", "Reading app.ts"]);
+        expect(running.trail.map((s) => [s.text, s.count])).toEqual([
+            ["Running the tests", 1],
+            ["Reading the code", 2],
+        ]);
+        expect(running.tally).toEqual({ reads: 2, searches: 0, edits: 0, commands: 1 });
         release();
         await deps.work.settled();
-        expect((await deps.work.now()).trail).toEqual([]);
+        const after = await deps.work.now();
+        expect(after.trail).toEqual([]);
+        expect(after.tally).toBeNull();
     });
 
     test("knows every project: when it last changed and when he last worked on it, the dreamable ones first", async () => {

@@ -320,7 +320,7 @@ describe("on his own", () => {
 
         // Your answer makes him look again at once, not a minute later: the answer's own reply already says so
         const answered = (await (await call(deps, `/projects/${project.id}/changes`, { answer: "aside", fingerprint: now.oldChanges[0]!.fingerprint })).json()) as { next: unknown };
-        expect(answered.next).toEqual({ kind: "working", auto: true });
+        expect(answered.next).toEqual({ kind: "working", auto: true, hoursAt: null });
         await deps.work.settled();
         expect(jobs).toHaveLength(1);
         expect(jobs[0]!.prompt).toContain("git stash push --include-untracked");

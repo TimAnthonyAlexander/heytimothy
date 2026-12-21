@@ -217,7 +217,8 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
             return json({
                 doing: n.doing,
                 session: n.session,
-                latestSteps: n.trail.slice(0, 3).map((s) => s.text),
+                latestSteps: n.trail.slice(0, 3).map((s) => ({ step: s.text, since: s.at, ...(s.count > 1 ? { times: s.count } : {}) })),
+                soFar: n.tally,
                 next: n.next,
                 pause: deps.work.pausedUntil(at),
                 nextFreezeAt: n.nextFreezeAt,

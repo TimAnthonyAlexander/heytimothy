@@ -155,6 +155,11 @@ export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: Dre
 
 export type WorkKind = 'work' | 'dream'
 
+// One step of what he's doing, in plain words
+export type Step = { id: number; at: string; text: string; count: number; last: number }
+// What a build or dream did so far
+export type Tally = { reads: number; searches: number; edits: number; commands: number }
+
 // `dreamable`: it has folders and is on
 export type ProjectFacts = { id: number; name: string; dreamable: boolean; off: boolean; lastWorkAt: string | null; lastChangeAt: string | null }
 
@@ -164,7 +169,9 @@ export type Next =
   // Working on his own is off
   | { kind: 'manual' }
   | { kind: 'freeze' }
-  | { kind: 'working'; auto: boolean }
+  // `auto`: he started it himself; `hoursAt`, for one you started: when his own hours begin
+  // again after it (null: they're on now)
+  | { kind: 'working'; auto: boolean; hoursAt: string | null }
   | { kind: 'at'; at: string }
   // The daytime limit; `until` null: not within a week
   | { kind: 'capped'; done: number; cap: number; until: string | null }
@@ -202,8 +209,11 @@ export type Now = {
     | { kind: 'freeze'; closesAt: string }
     | { kind: 'building'; projectId: number; project: string; title: string; since: string; branch: string }
     | { kind: 'dreaming'; projectIds: number[]; projects: string[]; since: string }
-  // What the running build or dream is doing, newest first
-  trail: { id: number; at: string; text: string }[]
+  // What the running build or dream is doing, newest first, in plain words. Repeats collapse
+  // into one step: `at` is when it began, `count` how many calls, `last` its newest call's id
+  trail: Step[]
+  // What it did so far; null when nothing runs
+  tally: Tally | null
   // Every project; the ones he can dream about first, in the order he would
   projects: ProjectFacts[]
   // `auto`: he started it on his own

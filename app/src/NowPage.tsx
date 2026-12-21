@@ -23,6 +23,8 @@ import {
   INTRO_YES,
   NEED_CHOICES,
   oldChangesLine,
+  pauseChoicesLabel,
+  pauseLinkLabel,
   shownDreams,
   speak,
   stashLine,
@@ -138,12 +140,14 @@ function WhenLine({ now, busy, run }: { now: Now; busy: boolean; run: (call: () 
     run(() => engine.pause(until ? until.toISOString() : null))
   }
   const line = grayLine
+  // A pause lets a running build or dream finish; the links say so while one runs
+  const working = !!now.session
 
   if (picked !== null) {
     const time = new Date(picked)
     return (
       <Box sx={line}>
-        Pause until
+        {working ? 'Finish this one, then pause until' : 'Pause until'}
         <TextInput type="datetime-local" value={picked} onChange={(e) => setPicked(e.target.value)} inputProps={{ min: localInput(new Date()), 'aria-label': 'Pause until' }} />
         <Quiet label="Pause" strong disabled={busy || !(time.getTime() > Date.now())} onClick={() => pause(time)} />
         <Quiet label="Cancel" onClick={() => setPicked(null)} />
@@ -153,6 +157,7 @@ function WhenLine({ now, busy, run }: { now: Now; busy: boolean; run: (call: () 
   if (choosing) {
     return (
       <Box sx={line}>
+        <span>{pauseChoicesLabel(working)}</span>
         {pauseChoices().map((c) => (
           <Quiet key={c.label} label={c.label} disabled={busy} onClick={() => pause(c.until)} />
         ))}
@@ -172,13 +177,13 @@ function WhenLine({ now, busy, run }: { now: Now; busy: boolean; run: (call: () 
   }
   return (
     <Box sx={line}>
-      <span>{whenLine(now.next)}</span>
+      <span>{whenLine(now.next, new Date(), working)}</span>
       {now.next.kind === 'paused' ? (
         <Quiet label="Resume" strong disabled={busy} onClick={() => run(engine.resume)} />
       ) : now.next.kind === 'manual' ? (
         <Quiet label="Work on your own" onClick={() => navigate('/settings')} />
       ) : (
-        <Quiet label="Pause" disabled={busy} onClick={() => setChoosing(true)} />
+        <Quiet label={pauseLinkLabel(working)} disabled={busy} onClick={() => setChoosing(true)} />
       )}
     </Box>
   )
@@ -255,7 +260,7 @@ export function NowPage() {
   return (
     <Box sx={{ px: 5, pt: 4, pb: 8 }}>
       <Box sx={{ maxWidth: 720, mx: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-        <Orbit projects={now.projects} active={active} focus={speech.focus} mood={mood} beat={now.trail[0]?.id} notes={notes} />
+        <Orbit projects={now.projects} active={active} focus={speech.focus} mood={mood} beat={now.trail[0]?.last} notes={notes} />
 
         {/* A new sentence settles in; the one you came to doesn't */}
         <Box key={speech.line} sx={{ mt: 3, textAlign: 'center', animation: speech.line === firstLine.current ? 'none' : `${arrive} 420ms ${EASE_OUT}`, ...calm }}>
@@ -297,7 +302,7 @@ export function NowPage() {
 
         {now.trail.length > 0 && (
           <Box sx={{ mt: 4, width: '100%', maxWidth: 560 }}>
-            <Lyrics steps={now.trail} seen={firstStep.current} />
+            <Lyrics steps={now.trail} tally={now.tally} seen={firstStep.current} />
           </Box>
         )}
 

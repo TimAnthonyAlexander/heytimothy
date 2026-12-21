@@ -16,7 +16,7 @@ import { usageReport } from "./usage.ts";
 import { listWeeks, week as weekView } from "./weeks.ts";
 import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
-export const ENGINE_VERSION = "0.9.0";
+export const ENGINE_VERSION = "0.10.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server; one
 // more (HEYTIMOTHY_ORIGIN) for a second dev server on another port, next to the running app.

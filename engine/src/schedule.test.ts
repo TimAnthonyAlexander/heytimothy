@@ -57,7 +57,10 @@ describe("when he starts on his own", () => {
         expect(plan(facts({ paused: { until: null } })).next).toEqual({ kind: "paused", until: null });
         expect(plan(facts({ auto: { ...auto, enabled: false } })).next).toEqual({ kind: "manual" });
         expect(plan(facts({ freezeOpen: true })).next).toEqual({ kind: "freeze" });
-        expect(plan(facts({ session: { auto: false } })).next).toEqual({ kind: "working", auto: false });
+        expect(plan(facts({ session: { auto: false } })).next).toEqual({ kind: "working", auto: false, hoursAt: null });
+        // A session you started outside his hours: after it, back to them, and when they begin
+        expect(plan(facts({ session: { auto: false }, auto: { ...auto, fromHour: 2, toHour: 7 } })).next).toEqual({ kind: "working", auto: false, hoursAt: monday(2, 22).toISOString() });
+        expect(plan(facts({ session: { auto: true }, auto: { ...auto, fromHour: 2, toHour: 7 } })).next).toEqual({ kind: "working", auto: true, hoursAt: null });
         expect(plan(facts({ auto: { ...auto, fromHour: 22, toHour: 7 } })).next).toEqual({ kind: "at", at: monday(22).toISOString() });
         expect(plan(facts({ autoStartsToday: 3 })).next).toEqual({ kind: "capped", done: 3, cap: 3, until: monday(22).toISOString() });
         expect(plan(facts({ battery: { onPower: false, percent: 59 } })).next).toEqual({ kind: "battery", percent: 59 });
@@ -232,7 +235,7 @@ describe("the scheduler", () => {
         await scheduler.tick();
         await until(() => jobs.length === 1);
         expect((await deps.work.now()).session).toEqual({ kind: "work", stopping: false, auto: true });
-        expect((await deps.work.now()).next).toEqual({ kind: "working", auto: true });
+        expect((await deps.work.now()).next).toEqual({ kind: "working", auto: true, hoursAt: null });
         release();
         await deps.work.settled();
 

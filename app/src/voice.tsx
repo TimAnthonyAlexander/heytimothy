@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { Box, Link } from '@mui/material'
 import { Link as RouterLink } from 'react-router'
-import type { Need, Now, Schedule } from './engine'
+import type { Need, Now, Schedule, Step, Tally } from './engine'
 import { when, When } from './ui/When'
 
 // What Timothy says on the Now page, in his own words, from the facts the engine has.
@@ -159,8 +159,11 @@ function ReadyList({ ready }: { ready: Now['queue'] }) {
   )
 }
 
-/** When he works next on his own, or what holds him back, in one quiet line */
-export function whenLine(next: Now['next'], at = new Date()): ReactNode {
+/**
+ * When he works next on his own, or what holds him back, in one quiet line. `working`: a build
+ * or dream is running now (a pause lets it finish first).
+ */
+export function whenLine(next: Now['next'], at = new Date(), working = false): ReactNode {
   const said = (iso: string, drop: RegExp) => {
     const { phrase, date } = when(iso, at)
     return (
@@ -173,20 +176,31 @@ export function whenLine(next: Now['next'], at = new Date()): ReactNode {
   switch (next.kind) {
     case 'manual':
       return 'I only work when you start me'
-    case 'paused':
-      if (next.until === null) return 'Paused until you resume'
-      if (new Date(next.until).getTime() === new Date(at).setHours(24, 0, 0, 0)) return 'Paused for the rest of today'
-      return <>Paused until {said(next.until, /^on /)}</>
+    case 'paused': {
+      // The pause lets what's running finish: say so, so it doesn't read as stopped now
+      const paused = working ? 'Finishing this one, then paused' : 'Paused'
+      if (next.until === null) return `${paused} until you resume`
+      if (new Date(next.until).getTime() === new Date(at).setHours(24, 0, 0, 0)) return `${paused} for the rest of today`
+      return (
+        <>
+          {paused} until {said(next.until, /^on /)}
+        </>
+      )
+    }
     case 'freeze':
-      return "I'll go on after the freeze"
+      return "I'll work on my own again after the freeze"
     case 'working':
-      return next.auto ? 'Working on my own' : 'Back to my own hours after this'
+      if (next.auto) return 'Working on my own'
+      if (!next.hoursAt) return 'You started me. After this, back to working on my own'
+      return `You started me. After this, back to my hours (next: ${when(next.hoursAt, at).phrase.replace(/^today at /, '')})`
     case 'at':
       return <>I'll start {said(next.at, /^today /)}</>
-    case 'capped':
+    case 'capped': {
+      const done = `I've done ${next.done} of ${count(next.cap, 'build or dream', 'builds or dreams')}`
       return next.until && when(next.until, at).phrase.startsWith('today')
-        ? `Done until ${when(next.until, at).phrase.replace(/^today at /, '')} (${next.done} of ${next.cap})`
-        : `Done for today (${next.done} of ${next.cap})`
+        ? `${done} by day; I'll go on at ${when(next.until, at).phrase.replace(/^today at /, '')}`
+        : `${done} for today`
+    }
     case 'battery':
       return 'Waiting for power'
     case 'window':
@@ -201,12 +215,54 @@ export function whenLine(next: Now['next'], at = new Date()): ReactNode {
     }
     case 'waiting':
       if (!next.changes) return `I'll start once you leave ${names(next.projects)}`
-      return next.projects.length === 1 ? `${next.projects[0]} has your changes in it` : 'Everything has your changes in it'
+      return `${names(next.projects)} ${next.projects.length === 1 ? 'has' : 'have'} your uncommitted changes, so I'll wait`
     case 'nothing':
       return 'Nothing to do on my own for now'
     case 'soon':
       return "I'll start in a minute"
   }
+}
+
+/**
+ * The when line's link. Its pause holds back what he starts on his own and lets what's
+ * running finish, so while he works it says so; Pause work (the widget, the menu bar, under
+ * the button) is the one that stops a build now and hands the project back.
+ */
+export const pauseLinkLabel = (working: boolean) => (working ? 'Pause after this' : 'Pause until…')
+/** Before the pause choices, the same difference */
+export const pauseChoicesLabel = (working: boolean) => (working ? 'Finish this one, then pause:' : 'Pause:')
+
+// A step running longer than this shows how long it's been going
+const TIMED_MS = 5000
+
+/** How long a step has been going: "40s", "2m 05s", "1h 12m" */
+export function elapsedSaid(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`
+  return `${Math.floor(s / 3600)}h ${String(Math.floor(s / 60) % 60).padStart(2, '0')}m`
+}
+
+/** The step he's on, with how long it's been going once that's more than a few seconds: "Committing · 40s" */
+export function currentStepLine(step: Step, at = Date.now()): string {
+  const ms = at - new Date(step.at).getTime()
+  return ms >= TIMED_MS ? `${step.text} · ${elapsedSaid(ms)}` : step.text
+}
+
+/** What a build or dream did so far: "12 reads, 3 edits, 4 commands"; null before anything counts */
+export function tallyLine(t: Tally | null): string | null {
+  if (!t) return null
+  const parts = (
+    [
+      [t.reads, 'read', 'reads'],
+      [t.searches, 'search', 'searches'],
+      [t.edits, 'edit', 'edits'],
+      [t.commands, 'command', 'commands'],
+    ] as const
+  )
+    .filter(([n]) => n > 0)
+    .map(([n, one, many]) => count(n, one, many))
+  return parts.length ? parts.join(', ') : null
 }
 
 const shortTime = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })

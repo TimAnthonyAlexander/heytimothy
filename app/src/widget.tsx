@@ -5,11 +5,12 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { X } from 'lucide-react'
 import { engine, type Now } from './engine'
 import { theme } from './theme'
+import { useTick } from './ui/Lyrics'
 import { Presence, type Mood } from './ui/Presence'
-import { NEED_CHOICES, oldChangesLine } from './voice'
+import { currentStepLine, NEED_CHOICES, oldChangesLine, tallyLine } from './voice'
 
 // The small window at the top right while Timothy works: what he's on, his step in gray,
-// and on hover (or a click) Pause and hide. The app's Rust side shows and hides the window;
+// and on hover (or a click) Pause work and hide. The app's Rust side shows and hides the window;
 // this page only draws it, asking the engine every second like the Now page. It follows
 // the Mac's light or dark look, as the glass behind it does.
 
@@ -79,8 +80,13 @@ function Widget() {
 
   const act = (call: () => Promise<unknown>) => void call().catch(() => {})
 
+  const at = useTick(!!now?.trail.length)
+  const current = now?.trail[0]
+  const stepNow = current && currentStepLine(current, at)
   let title = 'Getting ready'
   let step: string | undefined
+  // What he did so far, after the step, as far as it fits
+  let soFar: string | null = null
   let mood: Mood = 'idle'
   let pause: 'build' | 'dream' | null = null
   if (now) {
@@ -88,16 +94,18 @@ function Widget() {
     const hb = now.handBack
     if (hb?.phase === 'putting_back') {
       title = `Putting ${hb.project} back…`
-      step = now.trail[0]?.text
+      step = stepNow
       mood = 'building'
     } else if (d.kind === 'building') {
       title = `Working on ${d.project}`
-      step = now.trail[0]?.text ?? d.title
+      step = stepNow ?? d.title
+      soFar = tallyLine(now.tally)
       mood = 'building'
       pause = 'build'
     } else if (d.kind === 'dreaming') {
       title = `Dreaming about ${d.projects.join(' and ')}`
-      step = now.session?.stopping ? "I'll stop after this one." : now.trail[0]?.text
+      step = now.session?.stopping ? "I'll stop after this one." : stepNow
+      soFar = tallyLine(now.tally)
       mood = 'dreaming'
       pause = now.session && !now.session.stopping ? 'dream' : null
     } else if (hb) {
@@ -120,7 +128,7 @@ function Widget() {
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 56, px: 1.5, py: 1, boxSizing: 'border-box' }}>
         <Box sx={{ flexShrink: 0, p: '3px' }}>
-          <Presence mood={mood} beat={now?.trail[0]?.id} size={28} />
+          <Presence mood={mood} beat={now?.trail[0]?.last} size={28} />
         </Box>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ fontSize: '0.8125rem', fontWeight: 600, lineHeight: 1.35, ...ellipsis }}>{choosing ? 'How long do you need it?' : title}</Box>
@@ -139,12 +147,24 @@ function Widget() {
               <Pill label="Cancel" onClick={() => setChoosing(false)} />
             </Box>
           ) : (
-            step && <Box sx={{ fontSize: '0.75rem', lineHeight: 1.4, color: 'text.secondary', ...ellipsis }}>{step}</Box>
+            step && (
+              // What he did so far takes the room that's left; the step gives way only after it
+              <Box sx={{ display: 'flex', minWidth: 0, fontSize: '0.75rem', lineHeight: 1.4, color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+                <Box component="span" sx={{ flex: '0 1 auto', minWidth: 0, ...ellipsis }}>
+                  {step}
+                </Box>
+                {soFar && (
+                  <Box component="span" sx={{ flex: '0 100000 auto', minWidth: 0, opacity: 0.7, ...ellipsis }}>
+                    &nbsp;· {soFar}
+                  </Box>
+                )}
+              </Box>
+            )
           )}
         </Box>
         {controls && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25, flexShrink: 0 }}>
-            {pause && <Pill label="Pause" strong onClick={() => (pause === 'build' ? setChoosing(true) : act(() => engine.pauseWork('15m')))} />}
+            {pause && <Pill label="Pause work" strong onClick={() => (pause === 'build' ? setChoosing(true) : act(() => engine.pauseWork('15m')))} />}
             <ButtonBase
               aria-label="Hide"
               onClick={(e) => {

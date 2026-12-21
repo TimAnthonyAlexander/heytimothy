@@ -1,8 +1,15 @@
 import { describe, expect, test } from 'bun:test'
+import type { ReactNode } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import type { Now, Schedule } from './engine'
 import {
+  currentStepLine,
   decisionWord,
+  elapsedSaid,
   hourSaid,
+  pauseChoicesLabel,
+  pauseLinkLabel,
+  tallyLine,
   openingDetail,
   openingLine,
   quietLine,
@@ -62,6 +69,26 @@ describe('your plan', () => {
     expect(usageLine(usage(60, 30), { kind: 'at', at: t(21, 15) }, at)).toBe(`5-hour window 60% used, resets at ${time(t(21, 16))}`)
   })
 
+  test('the when line says what "after this" is, and that a pause lets the running one finish', () => {
+    const text = (n: ReactNode) => renderToStaticMarkup(<>{n}</>)
+    expect(whenLine({ kind: 'working', auto: false, hoursAt: t(22, 2) }, at)).toBe(`You started me. After this, back to my hours (next: tomorrow at ${time(t(22, 2))})`)
+    expect(whenLine({ kind: 'working', auto: false, hoursAt: t(21, 22) }, at)).toBe(`You started me. After this, back to my hours (next: ${time(t(21, 22))})`)
+    expect(whenLine({ kind: 'working', auto: false, hoursAt: null }, at)).toBe('You started me. After this, back to working on my own')
+    expect(whenLine({ kind: 'working', auto: true, hoursAt: null }, at)).toBe('Working on my own')
+    expect(whenLine({ kind: 'paused', until: null }, at, true)).toBe('Finishing this one, then paused until you resume')
+    expect(whenLine({ kind: 'paused', until: null }, at)).toBe('Paused until you resume')
+    expect(whenLine({ kind: 'paused', until: t(22, 0) }, at, true)).toBe('Finishing this one, then paused for the rest of today')
+    expect(text(whenLine({ kind: 'paused', until: t(22, 9) }, at, true))).toBe(`Finishing this one, then paused until tomorrow at ${time(t(22, 9))}`)
+    expect(whenLine({ kind: 'freeze' }, at)).toBe("I'll work on my own again after the freeze")
+    expect(whenLine({ kind: 'capped', done: 3, cap: 3, until: t(21, 22) }, at)).toBe(`I've done 3 of 3 builds or dreams by day; I'll go on at ${time(t(21, 22))}`)
+    expect(whenLine({ kind: 'capped', done: 1, cap: 1, until: t(22, 22) }, at)).toBe("I've done 1 of 1 build or dream for today")
+    expect(whenLine({ kind: 'waiting', projects: ['Lairner'], changes: true }, at)).toBe("Lairner has your uncommitted changes, so I'll wait")
+    expect(whenLine({ kind: 'waiting', projects: ['Lairner', 'Ollie'], changes: true }, at)).toBe("Lairner and Ollie have your uncommitted changes, so I'll wait")
+    // Its link: one pause lets the running one finish, Pause work (elsewhere) stops it now
+    expect([pauseLinkLabel(true), pauseLinkLabel(false)]).toEqual(['Pause after this', 'Pause until…'])
+    expect(pauseChoicesLabel(true)).toBe('Finish this one, then pause:')
+  })
+
   test('tokens as people read them', () => {
     expect([tokensSaid(820), tokensSaid(45_300), tokensSaid(1_234_567), tokensSaid(12_000_000)]).toEqual(['820', '45K', '1.2M', '12M'])
   })
@@ -70,6 +97,7 @@ describe('your plan', () => {
 const idle = (over: Partial<Now>): Now => ({
   doing: { kind: 'idle' },
   trail: [],
+  tally: null,
   projects: [{ id: 1, name: 'Units', dreamable: true, off: false, lastWorkAt: null, lastChangeAt: null }],
   session: null,
   nextFreezeAt: null,
@@ -87,6 +115,25 @@ const idle = (over: Partial<Now>): Now => ({
   intro: false,
   usage: null,
   ...over,
+})
+
+describe('what he is doing', () => {
+  const step = (text: string, secondsAgo: number, at: number) => ({ id: 1, at: new Date(at - secondsAgo * 1000).toISOString(), text, count: 1, last: 1 })
+  const at = Date.parse('2026-12-21T12:00:00Z')
+
+  test('the step he is on, with a timer once it has run more than a few seconds', () => {
+    expect(currentStepLine(step('Committing', 2, at), at)).toBe('Committing')
+    expect(currentStepLine(step('Committing', 40, at), at)).toBe('Committing · 40s')
+    expect(currentStepLine(step('Running the tests', 125, at), at)).toBe('Running the tests · 2m 05s')
+    expect(elapsedSaid(3_600_000 + 12 * 60_000)).toBe('1h 12m')
+  })
+
+  test('what he did so far, by kind, leaving out what he did none of', () => {
+    expect(tallyLine({ reads: 12, searches: 0, edits: 3, commands: 4 })).toBe('12 reads, 3 edits, 4 commands')
+    expect(tallyLine({ reads: 1, searches: 2, edits: 0, commands: 1 })).toBe('1 read, 2 searches, 1 command')
+    expect(tallyLine({ reads: 0, searches: 0, edits: 0, commands: 0 })).toBeNull()
+    expect(tallyLine(null)).toBeNull()
+  })
 })
 
 describe('the week he proposes', () => {

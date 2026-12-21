@@ -119,7 +119,8 @@ export function plan(f: PlanFacts): Plan {
     if (f.paused) return { next: { kind: "paused", until: f.paused.until } };
     if (!a.enabled) return { next: { kind: "manual" } };
     if (f.freezeOpen) return { next: { kind: "freeze" } };
-    if (f.session) return { next: { kind: "working", auto: f.session.auto } };
+    // A session you started: after it, his own hours again (when they next begin; null: they're on now)
+    if (f.session) return { next: { kind: "working", auto: f.session.auto, hoursAt: f.session.auto || inWindow(f.at, a) ? null : (firstInWindow(nextHour(f.at), a)?.toISOString() ?? null) } };
     if (!inWindow(f.at, a)) {
         const at = firstInWindow(nextHour(f.at), a);
         return { next: at ? { kind: "at", at: at.toISOString() } : { kind: "nothing" } };

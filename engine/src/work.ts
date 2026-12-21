@@ -12,7 +12,7 @@ import { introOffered } from "./intro.ts";
 import type { SettingsService } from "./settings.ts";
 import { lastActivity, repoRoot } from "./git.ts";
 import type { Build, Hold, Project, Proposal, Store } from "./store.ts";
-import { recentSteps, trailKey, type Step } from "./trail.ts";
+import { recentSteps, tallyOf, trailKey, type Step, type Tally } from "./trail.ts";
 import { limitsAt, type UsageService, type UsageView } from "./usage.ts";
 
 export type WorkKind = "work" | "dream";
@@ -82,8 +82,9 @@ export type Next =
     // Working on his own is off: only the buttons start work
     | { readonly kind: "manual" }
     | { readonly kind: "freeze" }
-    // A session is running; `auto`: one he started himself
-    | { readonly kind: "working"; readonly auto: boolean }
+    // A session is running; `auto`: one he started himself. `hoursAt`, for one you started:
+    // when his own hours begin again after it (null: they're on now, or never within a week)
+    | { readonly kind: "working"; readonly auto: boolean; readonly hoursAt: string | null }
     // Outside his hours, or nothing is due before then
     | { readonly kind: "at"; readonly at: string }
     // The daytime limit is reached; `until` null: not within a week
@@ -124,8 +125,10 @@ export interface ProjectFacts {
 
 export interface Now {
     readonly doing: Doing;
-    // What the running build or dream is doing, newest first
+    // What the running build or dream is doing, newest first, in plain words; repeats collapse
     readonly trail: readonly Step[];
+    // What it did so far (reads, searches, edits, commands); null when nothing runs
+    readonly tally: Tally | null;
     // Every project; the ones he can dream about first, in the order he would
     readonly projects: readonly ProjectFacts[];
     readonly session: { readonly kind: WorkKind; readonly stopping: boolean; readonly auto: boolean } | null;
@@ -499,12 +502,9 @@ export class WorkService {
                 };
             }),
         );
-        const trail = build
-            ? recentSteps(trailKey("build", build.id))
-            : dreams
-                  .flatMap((d) => recentSteps(trailKey("dream", d.id)))
-                  .sort((a, b) => b.id - a.id)
-                  .slice(0, 8);
+        const keys = build ? [trailKey("build", build.id)] : dreams.map((d) => trailKey("dream", d.id));
+        const trail = recentSteps(keys);
+        const tally = tallyOf(keys);
 
         const pause = this.pausedUntil(at);
         const next: Next = this.schedule ? this.schedule(at) : pause ? { kind: "paused", until: pause.until } : { kind: "manual" };
@@ -520,6 +520,7 @@ export class WorkService {
         return {
             doing,
             trail,
+            tally,
             projects,
             session: this.current(),
             nextFreezeAt: open ? null : this.freeze.nextAt(at).toISOString(),

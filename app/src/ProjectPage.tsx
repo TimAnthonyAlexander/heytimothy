@@ -192,7 +192,7 @@ export function ProjectPage() {
   return (
     <Box sx={{ mt: 5 }}>
       <Box sx={{ display: 'grid', gridTemplateColumns: '56px minmax(0, 1fr)', columnGap: 2.5, alignItems: 'start' }}>
-        <Presence mood={mood} size={56} beat={here ? now.trail[0]?.id : undefined} look={{ x: 1, y: here && mood === 'building' ? 1 : 0.3 }} />
+        <Presence mood={mood} size={56} beat={here ? now.trail[0]?.last : undefined} look={{ x: 1, y: here && mood === 'building' ? 1 : 0.3 }} />
         <Box>
           <Box key={line} sx={{ animation: line === firstLine.current ? 'none' : `${settle} 420ms ${EASE_OUT}`, ...calm }}>
             <Typography component="h2" sx={{ fontSize: '1.5rem', fontWeight: 650, lineHeight: 1.2, letterSpacing: '-0.02em', minHeight: 56, display: 'flex', alignItems: 'center' }}>
@@ -236,7 +236,7 @@ export function ProjectPage() {
           )}
           {here && now.trail.length > 0 && (
             <Box sx={{ mt: 3 }}>
-              <Lyrics steps={now.trail} seen={firstStep.current} align="left" />
+              <Lyrics steps={now.trail} tally={now.tally} seen={firstStep.current} align="left" />
             </Box>
           )}
         </Box>

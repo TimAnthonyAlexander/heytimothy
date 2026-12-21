@@ -31,7 +31,7 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
     // The project's own settings win over the central ones
     const settings = deps.config.effective(projectId);
     const trail = trailKey("dream", run.id);
-    const roots = [...project.codeFolders, ...project.docFolders];
+    const folders = { code: project.codeFolders, docs: project.docFolders };
     const abort = new AbortController();
     const done = runRole(dreamerRole(settings.models.dreamer), dreamerPrompt({ project, earlierTitles, direction: settings.dream.direction, summary: deps.store.projectSummary(projectId) }), project, {
         baseUrl: settings.dario.baseUrl,
@@ -39,7 +39,7 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
         signal: abort.signal,
         projectId,
         auto,
-        onTool: (name, input) => pushStep(trail, stepFor(name, input, roots)),
+        onTool: (name, input) => pushStep(trail, stepFor(name, input, folders)),
     })
         .then((out) =>
             deps.store.finishDreamRun(run.id, {

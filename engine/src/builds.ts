@@ -6,7 +6,7 @@ import { asideInstructions, stashMessage, type Aside } from "./aside.ts";
 import { currentBranch, gitOk, isClean, lastActivity, repoRoot, slug } from "./git.ts";
 import type { SettingsService } from "./settings.ts";
 import type { Build, BuiltBranch, Hold, Project, Proposal, Store } from "./store.ts";
-import { endTrail, pushStep, stepFor, trailKey } from "./trail.ts";
+import { endTrail, maskSecrets, pushStep, stepFor, trailKey } from "./trail.ts";
 import type { YeOutcome, YeRunner } from "./ye.ts";
 
 export class BuildError extends Error {
@@ -209,7 +209,7 @@ export class BuildService {
         if (this.handBack?.projectId === project.id) this.handBack = null;
         const started = performance.now();
         const trail = trailKey("build", build.id);
-        const roots = [...project.codeFolders, ...project.docFolders];
+        const folders = { code: project.codeFolders, docs: project.docFolders };
         const setAside = aside && { repos: aside.repos, message: stashMessage(aside.since, proposal.title), branches: new Map(before.map((b) => [b.repo, b.branch])) };
         const first = setAside ? asideInstructions(setAside.repos, setAside.message) : undefined;
         // Whether the pause left any work on his branch (the wrap-up commits it; nothing to commit, nothing there)
@@ -233,7 +233,7 @@ export class BuildService {
                 signal,
                 onTool: (name, args) => {
                     if (changes(name, args)) run.changed = true;
-                    pushStep(trail, stepFor(name, args, roots));
+                    pushStep(trail, stepFor(name, args, folders));
                 },
             }).catch(failed);
         const record = (purpose: string, out: YeOutcome, since: number) =>
@@ -262,16 +262,18 @@ export class BuildService {
                     record("pause", wrap, since);
                 }
                 const looked = await look(before, parked ? branch : undefined).catch((e: Error) => ({ branches: [], problems: [`Couldn't look at the repositories: ${e.message}`] }));
+                // Ye's errors may quote a command line: never with a secret in it
                 const problems = [
                     ...(wrap && !wrap.ok ? [`Putting it away went wrong: ${wrap.error}`] : []),
                     ...(setAside ? await this.aside!.afterBuild(build.id, project.id, setAside) : []),
                     ...looked.problems,
-                ];
+                ].map(maskSecrets);
                 const commits = looked.branches.reduce((n, b) => n + b.commits, 0);
+                const error = out.error ?? (out.ok && commits === 0 ? "Ye made no commits." : undefined);
                 const result = {
                     ok: out.ok && commits > 0,
-                    error: out.error ?? (out.ok && commits === 0 ? "Ye made no commits." : undefined),
-                    summary: out.result || undefined,
+                    error: error && maskSecrets(error),
+                    summary: out.result ? maskSecrets(out.result) : undefined,
                     branches: looked.branches,
                     problems,
                     yeSession: out.sessionId,
