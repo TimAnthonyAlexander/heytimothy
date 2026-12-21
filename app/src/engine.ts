@@ -249,20 +249,37 @@ export type SettingValue = string | number | boolean
 
 export type Setting = {
   path: string
-  group: string
+  // The section's id (SettingsSection), its address on the settings page
+  section: string
+  // A small heading inside the section that this setting and the ones after it sit under
+  part?: string
   label: string
   description: string
   kind: 'model' | 'effort' | 'url' | 'text' | 'longtext' | 'choice' | 'number' | 'boolean'
   default: SettingValue
   perProject: boolean
   options?: string[]
+  // How each option reads ("weekdays" as "Weekdays")
+  optionLabels?: Record<string, string>
+  min?: number
+  max?: number
+  // What a number counts: "hours", "%"
+  unit?: string
   value: SettingValue
   origin: 'default' | 'central' | 'project'
   // What the project gets without its own value (project settings only)
   inherited?: SettingValue
   // An empty value means the same as another setting, shown like this ("Same as the dreamer")
+  follows?: string
   followsLabel?: string
+  // Not shown: kept only for the file
+  hidden?: boolean
 }
+
+/** A part of the settings page: its address, title and one gray sentence */
+export type SettingsSection = { id: string; title: string; intro: string }
+
+export type SettingsBody = { settings: Setting[]; sections: SettingsSection[] }
 
 const put = (path: string, value: SettingValue | null) => ({ method: 'PUT', body: JSON.stringify({ path, value }) })
 
@@ -275,11 +292,10 @@ export const engine = {
   postponeFreeze: () => request<FreezeOverview>('/freeze/postpone', post),
   decide: (id: number, decision: Decision) =>
     request<{ proposal: Proposal }>(`/proposals/${id}/decision`, { method: 'POST', body: JSON.stringify({ decision }) }).then((r) => r.proposal),
-  settings: () => request<{ settings: Setting[] }>('/settings').then((r) => r.settings),
-  setSetting: (path: string, value: SettingValue | null) => request<{ settings: Setting[] }>('/settings', put(path, value)).then((r) => r.settings),
-  projectSettings: (id: number) => request<{ settings: Setting[] }>(`/projects/${id}/settings`).then((r) => r.settings),
-  setProjectSetting: (id: number, path: string, value: SettingValue | null) =>
-    request<{ settings: Setting[] }>(`/projects/${id}/settings`, put(path, value)).then((r) => r.settings),
+  settings: () => request<SettingsBody>('/settings'),
+  setSetting: (path: string, value: SettingValue | null) => request<SettingsBody>('/settings', put(path, value)),
+  projectSettings: (id: number) => request<SettingsBody>(`/projects/${id}/settings`),
+  setProjectSetting: (id: number, path: string, value: SettingValue | null) => request<SettingsBody>(`/projects/${id}/settings`, put(path, value)),
   updateProject: (id: number, patch: Partial<NewProject>) => request<{ project: Project }>(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }).then((r) => r.project),
   deleteProject: (id: number) => request<{ deleted: boolean }>(`/projects/${id}`, { method: 'DELETE' }),
   switchProject: (id: number, on: boolean) => request<{ project: Project; now: Now }>(`/projects/${id}/on`, { method: 'PUT', body: JSON.stringify({ on }) }),

@@ -1,93 +1,144 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Box, Typography } from '@mui/material'
-import { engine, type Setting, type UsageReport } from './engine'
-import { SettingRows } from './SettingRows'
+import { Navigate, useParams } from 'react-router'
+import { engine, useEngineHealth, type SettingsBody, type UsageReport, type WindowUse } from './engine'
+import { useNow } from './now'
+import { SECTION_ICONS, SettingsFrame } from './SettingsFrame'
+import { Meter } from './settingControls'
+import { SectionView } from './SettingRows'
 import { useOnChange } from './talkContext'
-import { seatLine, tokensSaid } from './voice'
+import { resetSaid, seatLine, tokensSaid, whenLine } from './voice'
 
 const small = { fontSize: '0.8125rem', lineHeight: 1.5 }
 
-/** Your plan as dario reads it, per seat, and today's tokens per project: gray words, no charts */
-function PlanReadout({ usage }: { usage: UsageReport | null }) {
-  if (!usage) return null
-  const today = usage.today.filter((t) => t.auto + t.yours > 0 || t.budget !== null)
+function WindowLine({ label, use, limit, limitSaid }: { label: string; use: WindowUse | null; limit: number; limitSaid: string }) {
   return (
-    <Box sx={{ py: 2, borderBottom: '1px solid var(--ui-hairline)', color: 'text.secondary', ...small }}>
-      {usage.seats.length === 0 ? (
-        <Typography sx={small} color="textSecondary">
-          dario didn't say how much of your plan is used, so nothing here holds him back.
-        </Typography>
-      ) : (
-        usage.seats.map((s) => (
-          <Box key={s.alias} sx={{ display: 'flex', gap: 1.5 }}>
-            <Box component="span" sx={{ color: 'text.primary', minWidth: 72 }}>
-              {s.alias}
-            </Box>
-            <span>
-              {seatLine(s)}
-              {usage.seats.length > 1 && s.alias === usage.seat && ' · the one he goes by'}
-            </span>
-          </Box>
-        ))
-      )}
-      <Box sx={{ mt: 1.5 }}>
-        {today.length === 0
-          ? 'No tokens used for your projects today.'
-          : today.map((t) => (
-              <Box key={t.projectId} sx={{ display: 'flex', gap: 1.5 }}>
-                <Box component="span" sx={{ color: 'text.primary', minWidth: 72 }}>
-                  {t.project}
-                </Box>
-                <span>
-                  Today {tokensSaid(t.auto)} on his own
-                  {t.yours > 0 && `, ${tokensSaid(t.yours)} for you`}
-                  {t.budget !== null && ` · budget ${tokensSaid(t.budget)}${t.over ? ', used up' : ''}`}
-                </span>
-              </Box>
-            ))}
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', rowGap: 0.75, columnGap: 2, alignItems: 'center', '@container settings (min-width: 520px)': { gridTemplateColumns: '120px minmax(0, 1fr) auto' } }}>
+      <Box sx={{ fontWeight: 550 }}>{label}</Box>
+      {use ? <Meter used={use.usedPercent} limit={limit} /> : <Box sx={{ color: 'text.secondary' }}>No recent reading</Box>}
+      <Box sx={{ color: 'text.secondary', whiteSpace: 'nowrap' }}>
+        {use ? `${Math.round(use.usedPercent)}% used${use.resetAt ? `, resets ${resetSaid(use.resetAt)}` : ''}` : ''}
+        <Box component="span" sx={{ display: 'block', fontSize: '0.75rem', textAlign: { xs: 'left' }, '@container settings (min-width: 520px)': { textAlign: 'right' } }}>
+          {limitSaid}
+        </Box>
       </Box>
     </Box>
   )
 }
 
-/** Central settings: what every project gets unless it sets its own */
+/** Your plan as dario reads it, and today's tokens per project, above the plan's settings */
+function PlanReadout({ usage }: { usage: UsageReport | null }) {
+  if (!usage) return null
+  const today = usage.today.filter((t) => t.auto + t.yours > 0 || t.budget !== null)
+  const known = usage.seats.some((s) => !s.stale)
+  return (
+    <Box sx={{ mt: 3, mb: 3, p: 2, borderRadius: '10px', bgcolor: 'var(--ui-hover)', ...small }}>
+      {!known ? (
+        <Typography sx={small} color="textSecondary">
+          dario hasn't said lately how much of your plan is used, so nothing here holds him back for now.
+        </Typography>
+      ) : (
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
+          <WindowLine label="5-hour window" use={usage.fiveHour} limit={usage.limits.fiveHour} limitSaid={usage.limits.fiveHour >= 100 ? 'No limit right now' : `He holds to ${usage.limits.fiveHour}% right now`} />
+          <WindowLine label="This week" use={usage.week} limit={usage.limits.week} limitSaid={`He holds to ${usage.limits.week}%`} />
+          {usage.seats.length > 1 && (
+            <Box sx={{ color: 'text.secondary', fontSize: '0.75rem' }}>
+              {usage.seats.map((s) => (
+                <Box key={s.alias}>
+                  {s.alias}
+                  {s.alias === usage.seat ? ' (the one he goes by)' : ''}: {seatLine(s)}
+                </Box>
+              ))}
+            </Box>
+          )}
+        </Box>
+      )}
+      <Box sx={{ mt: 2, pt: 1.5, borderTop: '1px solid var(--ui-hairline)' }}>
+        <Box sx={{ fontWeight: 550, mb: 0.5 }}>Today</Box>
+        {today.length === 0 ? (
+          <Box sx={{ color: 'text.secondary' }}>No tokens used for your projects yet.</Box>
+        ) : (
+          today.map((t) => (
+            <Box key={t.projectId} sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+              <Box component="span" sx={{ minWidth: 96 }}>
+                {t.project}
+              </Box>
+              <Box component="span" sx={{ color: 'text.secondary' }}>
+                {tokensSaid(t.auto)} on his own
+                {t.yours > 0 && `, ${tokensSaid(t.yours)} for you`}
+                {t.budget !== null && ` · budget ${tokensSaid(t.budget)}${t.over ? ', used up' : ''}`}
+              </Box>
+            </Box>
+          ))
+        )}
+      </Box>
+    </Box>
+  )
+}
+
+const percentNote = (use: WindowUse | null | undefined, usage: UsageReport | null): ReactNode =>
+  !usage ? null : use ? `You're at ${Math.round(use.usedPercent)}% now.` : 'No reading from dario right now.'
+
+/** Whether dario answers at the address set */
+function DarioNote() {
+  const { health, error } = useEngineHealth()
+  if (error || !health) return null
+  return health.dario.ok ? `dario answers${health.dario.version ? ` (version ${health.dario.version})` : ''}.` : `dario doesn't answer there: ${health.dario.detail ?? 'not running'}.`
+}
+
+/** Central settings: what every project gets unless it sets its own; one section per address */
 export function SettingsPage() {
-  const [settings, setSettings] = useState<Setting[] | null>(null)
+  const sectionId = useParams().section
+  const [body, setBody] = useState<SettingsBody | null>(null)
   const [usage, setUsage] = useState<UsageReport | null>(null)
   const [error, setError] = useState<string>()
+  const { now } = useNow()
 
   const load = useCallback(() => {
-    void engine.settings().then(setSettings, (e: Error) => setError(e.message))
+    void engine.settings().then(setBody, (e: Error) => setError(e.message))
     // Only a read-out: if it fails, it just isn't shown
     void engine.usage().then(setUsage, () => setUsage(null))
   }, [])
   useEffect(load, [load])
   useOnChange(load)
 
+  const section = body?.sections.find((s) => s.id === sectionId)
+  if (body && !section) return <Navigate to={`/settings/${body.sections[0]!.id}`} replace />
+
   return (
-    <Box sx={{ px: 5, pt: 5, pb: 8 }}>
-      <Box sx={{ maxWidth: 640, mx: 'auto' }}>
+    <Box sx={{ px: { xs: 2.5, sm: 5 }, pt: { xs: 3, sm: 5 }, pb: 8 }}>
+      <Box sx={{ maxWidth: 888, mx: 'auto' }}>
         <Typography variant="h1">Settings</Typography>
-        <Typography color="textSecondary" sx={{ mt: 0.5 }}>
-          These apply to every project. A project can set some of them differently on its own settings.
+        <Typography color="textSecondary" sx={{ mt: 0.5, mb: 4 }}>
+          These apply to every project. A project can set some of them differently in its own settings.
         </Typography>
         {error && (
-          <Typography color="error" role="alert" sx={{ mt: 3 }}>
+          <Typography color="error" role="alert" sx={{ mb: 3 }}>
             {error}
           </Typography>
         )}
-        {settings && (
-          <Box sx={{ mt: 5 }}>
-            <SettingRows
-              settings={settings}
-              extra={{ 'Your plan': <PlanReadout usage={usage} /> }}
+        {body && section && (
+          <SettingsFrame label="Settings" links={body.sections.map((s) => ({ to: `/settings/${s.id}`, label: s.title, icon: SECTION_ICONS[s.id] ?? SECTION_ICONS.details! }))}>
+            <SectionView
+              key={section.id}
+              section={section}
+              settings={body.settings}
+              scope={{}}
+              top={section.id === 'plan' ? <PlanReadout usage={usage} /> : undefined}
+              notes={{
+                'auto.enabled': now ? whenLine(now.next) : null,
+                'usage.dayFiveHour': percentNote(usage?.fiveHour, usage),
+                'usage.nightFiveHour': percentNote(usage?.fiveHour, usage),
+                'usage.week': percentNote(usage?.week, usage),
+                'dario.baseUrl': <DarioNote />,
+              }}
               onChange={async (path, value) => {
-                setSettings(await engine.setSetting(path, value))
+                setBody(await engine.setSetting(path, value))
                 // A changed limit or budget shows at once
-                void engine.usage().then(setUsage, () => setUsage(null))
+                if (section.id === 'plan') void engine.usage().then(setUsage, () => setUsage(null))
               }}
             />
-          </Box>
+          </SettingsFrame>
         )}
       </Box>
     </Box>

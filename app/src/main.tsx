@@ -27,14 +27,15 @@ const router = createHashRouter([
       { path: 'freeze', element: <FreezePage />, handle: { title: 'Weekly freeze' } satisfies RouteHandle },
       { path: 'presentation', ...page('Presentation', "This week's presentation shows up here once Timothy has built something.") },
       { path: 'money', ...page('Money', "Your projects' allowances and what Timothy spent show up here.") },
-      { path: 'settings', element: <SettingsPage />, handle: { title: 'Settings' } satisfies RouteHandle },
+      // Each section of Settings has its own address; /settings opens the first
+      { path: 'settings/:section?', element: <SettingsPage />, handle: { title: 'Settings' } satisfies RouteHandle },
       {
         path: 'projects/:id',
         element: <ProjectLayout />,
         handle: { project: true } satisfies RouteHandle,
         children: [
           { index: true, element: <ProjectPage /> },
-          { path: 'settings', element: <ProjectSettingsPage />, handle: { title: 'Settings' } satisfies RouteHandle },
+          { path: 'settings/:section?', element: <ProjectSettingsPage />, handle: { title: 'Settings' } satisfies RouteHandle },
         ],
       },
       { path: '*', element: <Navigate to="/now" replace /> },

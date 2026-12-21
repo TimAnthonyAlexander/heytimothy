@@ -6,7 +6,8 @@ import { NavLink } from 'react-router'
 // 640) of sections; each section a title, one gray sentence and rows (label left, control
 // right) between hairlines. Changes save on their own, with a quiet "Saved" (useSaved).
 
-export type SettingsTab = { to: string; label: string }
+// `end: false`: also open on the pages below its address (a tab with sub-pages)
+export type SettingsTab = { to: string; label: string; end?: boolean }
 
 /** Quiet text tabs with a 2 px underline on the open one; links, so every tab has its address. Render nothing for a single tab. */
 export function SettingsTabs({ label, tabs }: { label: string; tabs: SettingsTab[] }) {
@@ -33,7 +34,7 @@ export function SettingsTabs({ label, tabs }: { label: string; tabs: SettingsTab
           key={tab.to}
           component={NavLink}
           to={tab.to}
-          end
+          end={tab.end ?? true}
           sx={{
             display: 'inline-flex',
             alignItems: 'center',

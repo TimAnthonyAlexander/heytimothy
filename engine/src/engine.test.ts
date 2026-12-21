@@ -138,9 +138,13 @@ describe("server", () => {
     });
 
     test("settings over the API: read, change, refuse bad values", async () => {
-        type Listed = { settings: { path: string; value: unknown; origin: string }[] };
+        type Listed = { settings: { path: string; value: unknown; origin: string; section: string }[]; sections: { id: string; title: string; intro: string }[] };
         const effort = (body: Listed) => body.settings.find((s) => s.path === "models.talk.effort");
-        expect(effort((await (await call("/settings")).json()) as Listed)).toMatchObject({ value: "high", origin: "default" });
+        const listed = (await (await call("/settings")).json()) as Listed;
+        expect(effort(listed)).toMatchObject({ value: "high", origin: "default", section: "models" });
+        // The page's sections come along, in order, each with its sentence
+        expect(listed.sections[0]).toMatchObject({ id: "on-his-own", title: "Working on his own" });
+        expect(listed.sections.every((s) => s.intro.length > 0)).toBe(true);
         const changed = await call("/settings", { method: "PUT", body: JSON.stringify({ path: "models.talk.effort", value: "medium" }) });
         expect(effort((await changed.json()) as Listed)).toMatchObject({ value: "medium", origin: "central" });
         expect((await call("/settings", { method: "PUT", body: JSON.stringify({ path: "models.talk.effort", value: 3 }) })).status).toBe(400);

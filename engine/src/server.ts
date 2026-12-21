@@ -6,6 +6,7 @@ import { BuildError, type BuildService } from "./builds.ts";
 import { DreamError, startDream } from "./dreams.ts";
 import { rework as reworkProposal } from "./roles/reviser.ts";
 import { FreezeError, type Decision, type FreezeService } from "./freeze.ts";
+import { SECTIONS } from "./config/registry.ts";
 import { SettingsError, type SettingsService } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
 import type { Summaries } from "./summaries.ts";
@@ -16,8 +17,9 @@ import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
 export const ENGINE_VERSION = "0.8.0";
 
-// The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server.
-const ALLOWED_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "http://localhost:1420", "http://127.0.0.1:1420"]);
+// The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server; one
+// more (HEYTIMOTHY_ORIGIN) for a second dev server on another port, next to the running app.
+const ALLOWED_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "http://localhost:1420", "http://127.0.0.1:1420", ...(process.env.HEYTIMOTHY_ORIGIN ? [process.env.HEYTIMOTHY_ORIGIN] : [])]);
 
 export interface EngineDeps {
     readonly config: SettingsService;
@@ -151,11 +153,11 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
     }
 
     if (pathname === "/settings") {
-        if (m === "GET") return json(req, 200, { settings: deps.config.describe() });
+        if (m === "GET") return json(req, 200, { settings: deps.config.describe(), sections: SECTIONS });
         if (m === "PUT") {
             const { path, value } = settingChange(await readBody(req));
             deps.config.setCentral(path, value);
-            return json(req, 200, { settings: deps.config.describe() });
+            return json(req, 200, { settings: deps.config.describe(), sections: SECTIONS });
         }
     }
 
@@ -283,11 +285,11 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
             return json(req, 200, { project: deps.store.getProject(id), now: await deps.work.now() });
         }
         case "GET settings":
-            return json(req, 200, { settings: deps.config.describe(id) });
+            return json(req, 200, { settings: deps.config.describe(id), sections: SECTIONS });
         case "PUT settings": {
             const { path, value } = settingChange(await readBody(req));
             deps.config.setForProject(id, path, value);
-            return json(req, 200, { settings: deps.config.describe(id) });
+            return json(req, 200, { settings: deps.config.describe(id), sections: SECTIONS });
         }
     }
     return json(req, 404, { error: "not_found" });

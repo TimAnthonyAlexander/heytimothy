@@ -1,7 +1,8 @@
-import { useCallback, useState, type ElementType } from 'react'
-import { Box, Button, ButtonBase, IconButton, Tooltip, Typography } from '@mui/material'
-import { Activity, ChevronRight, MessageCircle, Plus, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
-import { NavLink, Outlet, useMatches } from 'react-router'
+import { useCallback, useEffect, useState, type ElementType } from 'react'
+import { Box, Button, ButtonBase, Drawer, IconButton, Tooltip, Typography, useMediaQuery } from '@mui/material'
+import { isTauri } from '@tauri-apps/api/core'
+import { Activity, ChevronRight, Menu, MessageCircle, Plus, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
+import { NavLink, Outlet, useLocation, useMatches } from 'react-router'
 import { CreateProject } from './CreateProject'
 import { useEngineHealth } from './engine'
 import { isWorking, statusLine, useNow } from './now'
@@ -19,6 +20,9 @@ const HEADER_HEIGHT = 48
 const EDGE = 8
 // Room for the window's buttons (titleBarStyle "Overlay" in tauri.conf.json)
 const TITLE_BAR = 44
+
+// Narrower than this, the sidebar moves into a drawer behind a menu button
+const NARROW = 720
 
 const TALK_OPEN_KEY = 'heytimothy-talk-open'
 
@@ -231,19 +235,36 @@ export function Shell() {
   }
   // The Now page's offer opens Talk; the panel starts the intro
   useIntroAsked(useCallback(() => setTalkOpen(true), []))
+  // A narrow window or a phone: the sidebar waits behind a menu button, Talk covers the page
+  const narrow = useMediaQuery(`(max-width: ${NARROW}px)`, { noSsr: true })
+  const [drawer, setDrawer] = useState(false)
+  const { pathname } = useLocation()
+  useEffect(() => setDrawer(false), [pathname])
 
   return (
     <Box sx={{ height: '100vh', display: 'flex', bgcolor: 'var(--ui-sidebar)', overflow: 'hidden' }}>
-      <Box sx={{ width: SIDEBAR_WIDTH, flexShrink: 0 }}>
-        <Sidebar />
-      </Box>
+      {narrow ? (
+        <Drawer open={drawer} onClose={() => setDrawer(false)} slotProps={{ paper: { sx: { width: SIDEBAR_WIDTH + 24, bgcolor: 'var(--ui-sidebar)', backgroundImage: 'none' } } }}>
+          <Sidebar />
+        </Drawer>
+      ) : (
+        <Box sx={{ width: SIDEBAR_WIDTH, flexShrink: 0 }}>
+          <Sidebar />
+        </Box>
+      )}
 
       <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
         <Box
           component="header"
           data-tauri-drag-region
-          sx={{ height: HEADER_HEIGHT, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 2, pl: 1.5, pr: `${EDGE}px` }}
+          // The window's buttons sit over the top left when the sidebar is away
+          sx={{ height: HEADER_HEIGHT, flexShrink: 0, display: 'flex', alignItems: 'center', gap: narrow ? 1 : 2, pl: narrow && isTauri() ? '78px' : narrow ? 1 : 1.5, pr: `${EDGE}px` }}
         >
+          {narrow && (
+            <IconButton aria-label="Open the menu" size="small" onClick={() => setDrawer(true)} sx={{ color: 'text.secondary' }}>
+              <Menu size={18} />
+            </IconButton>
+          )}
           <Box sx={{ flex: 1, minWidth: 0 }}>
             <Crumbs />
           </Box>
@@ -254,7 +275,7 @@ export function Shell() {
           )}
         </Box>
 
-        <Box sx={{ flex: 1, minHeight: 0, display: 'flex', gap: `${EDGE}px`, pr: `${EDGE}px`, pb: `${EDGE}px` }}>
+        <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', gap: `${EDGE}px`, pr: `${EDGE}px`, pb: `${EDGE}px`, pl: narrow ? `${EDGE}px` : 0 }}>
           <Box
             component="main"
             sx={{
@@ -270,7 +291,14 @@ export function Shell() {
           >
             <Outlet />
           </Box>
-          {talkOpen && <TalkPanel onClose={() => setTalkOpen(false)} />}
+          {talkOpen &&
+            (narrow ? (
+              <Box sx={{ position: 'absolute', top: 0, bottom: EDGE, left: EDGE, right: EDGE, display: 'flex', zIndex: 2, '& > aside': { width: '100%' } }}>
+                <TalkPanel onClose={() => setTalkOpen(false)} />
+              </Box>
+            ) : (
+              <TalkPanel onClose={() => setTalkOpen(false)} />
+            ))}
         </Box>
       </Box>
     </Box>

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useId, useState, type KeyboardEvent } from 'react'
 import { Box, Button, InputBase, Typography } from '@mui/material'
 import { FileText, Folder, Plus, User } from 'lucide-react'
-import { useNavigate, useParams } from 'react-router'
+import { Navigate, useNavigate, useParams } from 'react-router'
 import { Chips, pickFolders, shortPath } from './CreateProject'
-import { engine, type Project, type Setting } from './engine'
+import { engine, type Project, type SettingsBody, type UsageReport } from './engine'
 import { deleteProject, updateProject } from './projects'
-import { SettingRows } from './SettingRows'
+import { SECTION_ICONS, SettingsFrame, type FrameLink } from './SettingsFrame'
+import { overrides, sectionSettings, SectionView } from './SettingRows'
 import { useOnChange } from './talkContext'
+import { tokensSaid } from './voice'
 import { TextInput } from './ui/fields'
 import { SavedHint, SettingRow, SettingsSection } from './ui/settings'
 import { useSaved } from './ui/useSaved'
@@ -135,45 +137,73 @@ function DeleteProject({ project }: { project: Project }) {
   )
 }
 
+/**
+ * A project's settings: its details first, then the same sections as Settings with only what
+ * a project may set, each saying what it inherits and what it sets for itself
+ */
 export function ProjectSettingsPage() {
   const projectId = Number(useParams().id)
+  const sectionId = useParams().section
   const [project, setProject] = useState<Project | null>(null)
-  const [settings, setSettings] = useState<Setting[] | null>(null)
+  const [body, setBody] = useState<SettingsBody | null>(null)
+  const [today, setToday] = useState<UsageReport['today'][number] | null>(null)
   const [error, setError] = useState<string>()
 
+  const loadToday = useCallback(
+    () => void engine.usage().then((u) => setToday(u.today.find((t) => t.projectId === projectId) ?? null), () => setToday(null)),
+    [projectId],
+  )
   useEffect(() => {
     setProject(null)
     engine.project(projectId).then((p) => setProject(p.project), (e: Error) => setError(e.message))
-    engine.projectSettings(projectId).then(setSettings, (e: Error) => setError(e.message))
-  }, [projectId])
-  useOnChange(useCallback(() => void engine.projectSettings(projectId).then(setSettings, () => {}), [projectId]))
+    engine.projectSettings(projectId).then(setBody, (e: Error) => setError(e.message))
+    loadToday()
+  }, [projectId, loadToday])
+  useOnChange(useCallback(() => void engine.projectSettings(projectId).then(setBody, () => {}), [projectId]))
+
+  const base = `/projects/${projectId}/settings`
+  const sections = body?.sections.filter((s) => sectionSettings(body.settings, s.id).length > 0) ?? []
+  const section = sections.find((s) => s.id === sectionId)
+  if (body && sectionId && !section) return <Navigate to={base} replace />
+
+  const links: FrameLink[] = [
+    { to: base, label: 'Details', icon: SECTION_ICONS.details! },
+    ...sections.map((s) => {
+      const n = body ? overrides(body.settings, s.id) : 0
+      return { to: `${base}/${s.id}`, label: s.title, icon: SECTION_ICONS[s.id] ?? SECTION_ICONS.details!, hint: n > 0 ? `${n} set` : undefined }
+    }),
+  ]
 
   return (
-    <Box sx={{ maxWidth: 640 }}>
+    <Box sx={{ mt: 4 }}>
       {error && (
-        <Typography color="error" role="alert" sx={{ mt: 3 }}>
+        <Typography color="error" role="alert" sx={{ mb: 3 }}>
           {error}
         </Typography>
       )}
-      {project && (
-        <Box sx={{ mt: 4, display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <Details key={project.id} project={project} onSaved={setProject} />
-          {settings && (
-            <Box>
-              <Typography color="textSecondary" sx={{ mb: 3 }}>
-                This project follows your central settings unless you set something differently here.
-              </Typography>
-              <SettingRows
-                inProject
-                settings={settings}
-                onChange={async (path, value) => {
-                  setSettings(await engine.setProjectSetting(projectId, path, value))
-                }}
-              />
+      {project && body && (
+        <SettingsFrame label="Project settings" links={links}>
+          {section ? (
+            <SectionView
+              key={section.id}
+              section={section}
+              settings={body.settings}
+              scope={{ project: { id: project.id, name: project.name } }}
+              notes={{
+                'budget.millionsPerDay': today ? `Today ${tokensSaid(today.auto)} on his own${today.yours > 0 ? `, ${tokensSaid(today.yours)} for you` : ''}.` : null,
+              }}
+              onChange={async (path, value) => {
+                setBody(await engine.setProjectSetting(projectId, path, value))
+                if (path === 'budget.millionsPerDay') loadToday()
+              }}
+            />
+          ) : (
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <Details key={project.id} project={project} onSaved={setProject} />
+              <DeleteProject project={project} />
             </Box>
           )}
-          <DeleteProject project={project} />
-        </Box>
+        </SettingsFrame>
       )}
     </Box>
   )

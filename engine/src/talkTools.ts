@@ -9,7 +9,7 @@ import { workHabits } from "./habits.ts";
 import { currentSchedule, DAYS, MODES, proposal, scheduleWords, type Schedule, type SettingChange } from "./intro.ts";
 import { rework } from "./roles/reviser.ts";
 import type { Tool } from "./roles/runner.ts";
-import type { SettingValue } from "./config/registry.ts";
+import { sectionTitle, type SettingValue } from "./config/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import type { NewProposal, Project, Proposal, ProposalStatus, Store } from "./store.ts";
 import type { Summaries } from "./summaries.ts";
@@ -413,7 +413,7 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
             return json(
                 deps.config.describe(projectId).map((s) => ({
                     path: s.path,
-                    group: s.group,
+                    section: sectionTitle(s.section),
                     label: s.label,
                     description: s.description,
                     value: typeof s.value === "string" ? clip(s.value, 300) : s.value,

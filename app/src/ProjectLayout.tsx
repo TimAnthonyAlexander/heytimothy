@@ -10,7 +10,7 @@ export function ProjectLayout() {
   const project = projects?.find((p) => String(p.id) === id)
 
   return (
-    <Box sx={{ px: 5, pt: 5, pb: 8 }}>
+    <Box sx={{ px: { xs: 2.5, sm: 5 }, pt: { xs: 3, sm: 5 }, pb: 8 }}>
       <Box sx={{ maxWidth: 820, mx: 'auto' }}>
         <Typography variant="h1">{project?.name ?? ' '}</Typography>
         <Box sx={{ mt: 2 }}>
@@ -18,7 +18,7 @@ export function ProjectLayout() {
             label="Project"
             tabs={[
               { to: `/projects/${id}`, label: 'Overview' },
-              { to: `/projects/${id}/settings`, label: 'Settings' },
+              { to: `/projects/${id}/settings`, label: 'Settings', end: false },
             ]}
           />
         </Box>
