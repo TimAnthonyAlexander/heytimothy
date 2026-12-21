@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Hey Timothy</title>
-    <!-- Apply a saved dark choice before the first paint (no light flash); key = MODE_STORAGE_KEY in theme.ts -->
-    <script>try { if (localStorage.getItem('ui-mode') === 'dark') document.documentElement.classList.add('dark') } catch (e) {}</script>
+    <!-- Dark before the first paint (no light flash): chosen in Settings, or the Mac's look when nothing is chosen; key = MODE_STORAGE_KEY in theme.ts -->
+    <script>try { var m = localStorage.getItem('ui-mode'); if (m === 'dark' || ((!m || m === 'system') && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark') } catch (e) {}</script>
     <!-- The Mac app's window is Liquid Glass (tauri.conf.json): the page leaves its background to it -->
     <script>if (window.isTauri && /Macintosh/.test(navigator.userAgent)) document.documentElement.classList.add('glass')</script>
     <style>:root.dark { color-scheme: dark; background: #121212; } :root.glass { background: transparent; }</style>

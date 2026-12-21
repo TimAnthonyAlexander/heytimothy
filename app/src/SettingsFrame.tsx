@@ -1,6 +1,6 @@
 import type { ElementType, ReactNode } from 'react'
 import { Box } from '@mui/material'
-import { Cable, Cpu, GitPullRequest, Hammer, Info, Lightbulb, Moon, PanelTop, Gauge } from 'lucide-react'
+import { Cable, Cpu, GitPullRequest, Hammer, Info, Lightbulb, Moon, PanelTop, Gauge, SunMoon } from 'lucide-react'
 import { NavLink } from 'react-router'
 import { itemSx } from './ui/item'
 import { SettingsTabs } from './ui/settings'
@@ -17,6 +17,7 @@ export const SECTION_ICONS: Record<string, ElementType> = {
   building: Hammer,
   reviews: GitPullRequest,
   models: Cpu,
+  appearance: SunMoon,
   connection: Cable,
   details: Info,
 }

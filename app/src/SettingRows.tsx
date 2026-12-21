@@ -121,7 +121,7 @@ function Source({ settings, scope, all, onReset, defaultText, say }: {
  * The look of every row: label (with a dot when changed, "Saved" after it) and help left,
  * the control right or, `wide` or narrow, below; then where the value comes from or the error.
  */
-function Row({ label, labelFor, hint, changed, saved, wide, inline, control, note, source, error }: {
+export function Row({ label, labelFor, hint, changed, saved, wide, inline, control, note, source, error }: {
   label: string
   labelFor?: string
   hint?: ReactNode

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Box, Typography } from '@mui/material'
+import { Box, Typography, useColorScheme } from '@mui/material'
 import { Navigate, useParams } from 'react-router'
 import { engine, useEngineHealth, type SettingsBody, type UsageReport, type WindowUse } from './engine'
 import { useNow } from './now'
 import { SECTION_ICONS, SettingsFrame } from './SettingsFrame'
-import { Meter } from './settingControls'
-import { SectionView } from './SettingRows'
+import { Meter, Segments } from './settingControls'
+import { Row, SectionView } from './SettingRows'
 import { useOnChange } from './talkContext'
 import { resetSaid, seatLine, tokensSaid, whenLine } from './voice'
 
@@ -86,6 +86,36 @@ function DarioNote() {
   return health.dario.ok ? `dario answers${health.dario.version ? ` (version ${health.dario.version})` : ''}.` : `dario doesn't answer there: ${health.dario.detail ?? 'not running'}.`
 }
 
+const APPEARANCE = 'appearance'
+const LOOKS = ['system', 'light', 'dark'] as const
+const LOOK_LABELS = { system: 'Same as your Mac', light: 'Light', dark: 'Dark' }
+
+/** Light or dark: the app's own, kept on this computer, so not among the engine's settings */
+function AppearanceSection() {
+  const { mode, systemMode, setMode } = useColorScheme()
+  if (!mode) return null
+  return (
+    <Box component="section" aria-labelledby="section-appearance">
+      <Typography id="section-appearance" variant="h2">
+        Appearance
+      </Typography>
+      <Typography color="textSecondary" sx={{ mt: 0.5 }}>
+        How Hey Timothy looks on this Mac.
+      </Typography>
+      <Box sx={{ mt: 2.5, borderTop: '1px solid var(--ui-hairline)' }}>
+        <Row
+          label="Light or dark"
+          hint="The window's glass and the widget follow it too."
+          changed={mode !== 'system'}
+          saved={false}
+          control={<Segments value={mode} options={LOOKS} labels={LOOK_LABELS} label="Light or dark" onChange={(v) => setMode(v as (typeof LOOKS)[number])} />}
+          note={mode === 'system' && systemMode ? `Your Mac is ${systemMode} right now.` : undefined}
+        />
+      </Box>
+    </Box>
+  )
+}
+
 /** Central settings: what every project gets unless it sets its own; one section per address */
 export function SettingsPage() {
   const sectionId = useParams().section
@@ -103,7 +133,12 @@ export function SettingsPage() {
   useOnChange(load)
 
   const section = body?.sections.find((s) => s.id === sectionId)
-  if (body && !section) return <Navigate to={`/settings/${body.sections[0]!.id}`} replace />
+  const appearance = sectionId === APPEARANCE
+  if (body && !section && !appearance) return <Navigate to={`/settings/${body.sections[0]!.id}`} replace />
+  // Appearance sits before the connection, the most technical section, which stays last
+  const links = body?.sections.map((s) => ({ to: `/settings/${s.id}`, label: s.title, icon: SECTION_ICONS[s.id] ?? SECTION_ICONS.details! })) ?? []
+  const last = links.findIndex((l) => l.to === '/settings/connection')
+  links.splice(last < 0 ? links.length : last, 0, { to: `/settings/${APPEARANCE}`, label: 'Appearance', icon: SECTION_ICONS[APPEARANCE]! })
 
   return (
     <Box sx={{ px: { xs: 2.5, sm: 5 }, pt: { xs: 3, sm: 5 }, pb: 8 }}>
@@ -117,8 +152,13 @@ export function SettingsPage() {
             {error}
           </Typography>
         )}
+        {body && appearance && (
+          <SettingsFrame label="Settings" links={links}>
+            <AppearanceSection />
+          </SettingsFrame>
+        )}
         {body && section && (
-          <SettingsFrame label="Settings" links={body.sections.map((s) => ({ to: `/settings/${s.id}`, label: s.title, icon: SECTION_ICONS[s.id] ?? SECTION_ICONS.details! }))}>
+          <SettingsFrame label="Settings" links={links}>
             <SectionView
               key={section.id}
               section={section}

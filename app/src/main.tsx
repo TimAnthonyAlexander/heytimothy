@@ -1,6 +1,7 @@
-import { StrictMode } from 'react'
+import { StrictMode, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { CssBaseline, ThemeProvider } from '@mui/material'
+import { CssBaseline, ThemeProvider, useColorScheme } from '@mui/material'
+import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { createHashRouter, Navigate, RouterProvider } from 'react-router'
 import { IdeasPage } from './IdeasPage'
@@ -51,27 +52,27 @@ const router = createHashRouter([
   },
 ])
 
-// The window's glass takes the Mac's light or dark look unless told otherwise; the app has its own
-// (class "dark" on <html>), so the window follows the app, also when it changes
-if (document.documentElement.classList.contains('glass')) {
-  const root = document.documentElement
-  let said: string | null = null
-  const follow = () => {
-    const look = root.classList.contains('dark') ? 'dark' : 'light'
-    if (look === said) return
-    said = look
+/**
+ * The windows' look (the glass, the widget, the title bar) follows the app's choice. Tauri sets it
+ * for the whole app, and the page then reads it as the Mac's, so "same as your Mac" must clear it
+ * (null) rather than name the look the page shows, or it would hold on to it.
+ */
+function WindowLook() {
+  const { mode } = useColorScheme()
+  useEffect(() => {
+    if (!isTauri() || !mode) return
     void getCurrentWindow()
-      .setTheme(look)
+      .setTheme(mode === 'system' ? null : mode)
       .catch(() => {})
-  }
-  follow()
-  new MutationObserver(follow).observe(root, { attributes: true, attributeFilter: ['class'] })
+  }, [mode])
+  return null
 }
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ThemeProvider theme={theme} defaultMode="light" modeStorageKey={MODE_STORAGE_KEY}>
+    <ThemeProvider theme={theme} defaultMode="system" modeStorageKey={MODE_STORAGE_KEY}>
       <CssBaseline />
+      <WindowLook />
       <RouterProvider router={router} />
     </ThemeProvider>
   </StrictMode>,
