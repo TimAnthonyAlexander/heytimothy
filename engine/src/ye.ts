@@ -1,6 +1,6 @@
 // Runs the bundled Ye headless for one job. It lives in a home of its own (YE_HOME)
 // and ignores Claude Code's MCP servers, so the user's own Ye is never touched.
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export interface YeJob {
@@ -16,6 +16,9 @@ export interface YeJob {
     readonly resume?: string;
     // Stops Ye; the outcome then still names its session, so it can be continued
     readonly signal?: AbortSignal;
+    // Exact shell commands this job may run although Ye's safety heuristics would ask first
+    // (asking means denied in a headless run), e.g. popping the one stash it's there for
+    readonly allow?: readonly string[];
 }
 
 export interface YeOutcome {
@@ -41,11 +44,11 @@ export function findYe(): string | null {
     return dev ? join(devDir, dev) : null;
 }
 
-const yeConfig = (job: YeJob) => ({
+export const yeConfig = (job: YeJob) => ({
     defaultProvider: "dario",
     providers: { dario: { baseUrl: job.darioBaseUrl, apiKeyEnv: "DARIO_API_KEY" } },
     defaultModel: { provider: "dario", model: job.model, effort: job.effort },
-    permissions: { defaultMode: "AUTO", rules: [], heuristicGating: true },
+    permissions: { defaultMode: "AUTO", rules: (job.allow ?? []).map((command) => ({ effect: "allow", tool: "Bash", pattern: `Bash(${command})` })), heuristicGating: true },
 });
 
 /** Ye's run summary is the last JSON line it prints */
@@ -104,13 +107,15 @@ export async function readEvents(stream: ReadableStream<Uint8Array>, onTool?: (n
  * on disk: the newest transcript begun since `since` (ms) in a Ye project holding `cwd`
  * (`<YE_HOME>/projects/<id>/meta.json` says which folder; sessions are `sessions/<id>.jsonl`).
  */
-export function findSession(yeHome: string, cwd: string, since: number): string | undefined {
+export function findSession(yeHome: string, folder: string, since: number): string | undefined {
     const projects = join(yeHome, "projects");
+    // Ye records its working folder with symlinks resolved (/tmp is /private/tmp on macOS)
+    const cwd = real(folder);
     let best: { id: string; at: number } | undefined;
     for (const dir of existsSync(projects) ? readdirSync(projects) : []) {
         try {
             const meta = JSON.parse(readFileSync(join(projects, dir, "meta.json"), "utf8")) as { originalCwd?: string };
-            const root = meta.originalCwd;
+            const root = meta.originalCwd && real(meta.originalCwd);
             if (!root || !(cwd === root || cwd.startsWith(`${root.replace(/\/+$/, "")}/`))) continue;
             const sessions = join(projects, dir, "sessions");
             for (const f of readdirSync(sessions)) {
@@ -124,6 +129,39 @@ export function findSession(yeHome: string, cwd: string, since: number): string 
         }
     }
     return best?.id;
+}
+
+/**
+ * What a stopped run used, from its transcript: Ye's summary (with the usage) never comes
+ * when it's killed, and `model.usage` isn't in its stream. Counts the model calls since `since` (ms).
+ */
+export function sessionUsage(yeHome: string, sessionId: string, since: number): Pick<YeOutcome, "turns" | "inputTokens" | "outputTokens"> {
+    const used = { turns: 0, inputTokens: 0, outputTokens: 0 };
+    const projects = join(yeHome, "projects");
+    const file = (existsSync(projects) ? readdirSync(projects) : []).map((d) => join(projects, d, "sessions", `${sessionId}.jsonl`)).find((f) => existsSync(f));
+    if (!file) return used;
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+        if (!line.includes('"model.usage"')) continue;
+        try {
+            const e = JSON.parse(line) as { type?: string; ts?: string; usage?: Record<string, number> };
+            if (e.type !== "model.usage" || !e.ts || Date.parse(e.ts) < since) continue;
+            const u = e.usage ?? {};
+            used.turns++;
+            used.inputTokens += (u.inputTokens ?? 0) + (u.cacheReadTokens ?? 0) + (u.cacheCreationTokens ?? 0);
+            used.outputTokens += u.outputTokens ?? 0;
+        } catch {
+            // A line cut off as Ye was stopped
+        }
+    }
+    return used;
+}
+
+function real(path: string): string {
+    try {
+        return realpathSync(path);
+    } catch {
+        return path;
+    }
 }
 
 const failure = (error: string, sessionId?: string): YeOutcome => ({ ok: false, result: "", error, ...(sessionId ? { sessionId } : {}), turns: 0, inputTokens: 0, outputTokens: 0 });
@@ -156,9 +194,17 @@ export function yeRunner(home: string): YeRunner {
         clearTimeout(timer);
         job.signal?.removeEventListener("abort", stop);
 
-        if (job.signal?.aborted) return failure("Paused.", job.resume ?? findSession(yeHome, job.cwd, started));
-        const minutes = Math.round(job.timeoutMs / 60_000);
-        if (timedOut) return failure(`Stopped after ${minutes} minutes.`);
-        return parseSummary(out) ?? failure(`Ye ended without a summary: ${(err || out).trim().slice(-500) || "no output"}`);
+        if (job.signal?.aborted || timedOut) {
+            const session = job.resume ?? findSession(yeHome, job.cwd, started);
+            const used = session ? sessionUsage(yeHome, session, started) : {};
+            if (job.signal?.aborted) return { ...failure("Paused.", session), ...used };
+            return { ...failure(`Stopped after ${Math.round(job.timeoutMs / 60_000)} minutes.`), ...used };
+        }
+        const summary = parseSummary(out);
+        if (!summary) return failure(`Ye ended without a summary: ${(err || out).trim().slice(-500) || "no output"}`);
+        // A resumed session's summary counts the tokens of the whole session, earlier runs included: only this run's count
+        if (!job.resume) return summary;
+        const { inputTokens, outputTokens } = sessionUsage(yeHome, job.resume, started);
+        return { ...summary, inputTokens, outputTokens };
     };
 }

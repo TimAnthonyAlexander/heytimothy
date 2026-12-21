@@ -253,7 +253,7 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
             if (answer !== "leave" && answer !== "aside") throw new BadRequest("answer_invalid");
             if (typeof fingerprint !== "string" || !fingerprint) throw new BadRequest("fingerprint_required");
             deps.aside.answer(id, fingerprint, answer);
-            deps.work.recheck();
+            await deps.work.recheck();
             return json(req, 200, await deps.work.now());
         }
         case "GET settings":

@@ -135,7 +135,7 @@ export interface Now {
     // A paused build being put away, then "it's yours" for a while
     readonly handBack: HandBack | null;
     // Builds you paused, waiting for the time you needed to be over
-    readonly parked: readonly { readonly buildId: number; readonly projectId: number; readonly project: string; readonly title: string; readonly hold: Hold }[];
+    readonly parked: readonly { readonly buildId: number; readonly proposalId: number; readonly projectId: number; readonly project: string; readonly title: string; readonly hold: Hold }[];
     // Old uncommitted changes he asks you about
     readonly oldChanges: readonly OldChanges[];
     // Your changes set aside by a build, until you say put back or keep aside
@@ -163,6 +163,8 @@ export class WorkService {
     private readonly changes = new Map<number, { readonly at: number; readonly value: string | null }>();
     /** When he works next on his own; the scheduler puts itself here */
     schedule: ((at: Date) => Next) | null = null;
+    /** Called when a session ends or an answer changes what may be built; the scheduler looks again at once, so `next` isn't left saying what it said before */
+    relook: (() => Promise<void>) | null = null;
 
     constructor(
         private readonly store: Store,
@@ -227,6 +229,7 @@ export class WorkService {
                 release();
                 this.session = null;
                 this.running = null;
+                void this.relook?.();
             });
     }
 
@@ -358,8 +361,9 @@ export class WorkService {
     }
 
     /** Something changed what may be built (an answer about old changes): check again */
-    recheck(): void {
+    async recheck(): Promise<void> {
         this.checked.clear();
+        await this.relook?.();
     }
 
     /** Why a queued proposal can't be built now, or null; cached briefly */
@@ -487,7 +491,7 @@ export class WorkService {
             results,
             button,
             handBack: this.handBack(at, HAND_BACK_SHOWN_MS),
-            parked: this.parked().map((b) => ({ buildId: b.id, projectId: b.projectId, project: name(b.projectId), title: this.store.getProposal(b.proposalId)?.title ?? "", hold: b.hold })),
+            parked: this.parked().map((b) => ({ buildId: b.id, proposalId: b.proposalId, projectId: b.projectId, project: name(b.projectId), title: this.store.getProposal(b.proposalId)?.title ?? "", hold: b.hold })),
             oldChanges: this.aside?.questions() ?? [],
             stashes: this.aside ? await this.aside.stashes() : [],
         };

@@ -119,6 +119,16 @@ describe("when he starts on his own", () => {
         expect(plan(facts({ projects: [project(1)] })).next).toEqual({ kind: "nothing" });
         expect(plan(facts({ projects: null })).next).toEqual({ kind: "soon" });
     });
+
+    test("paused for 15 minutes and you're not otherwise there: he says when he goes on, not that he waits for you to leave", () => {
+        const at = monday(12).getTime();
+        const held = project(1, { builds: 1, active: "working", heldUntil: at + 15 * 60_000 });
+        expect(plan(facts({ projects: [held] })).next).toEqual({ kind: "at", at: new Date(at + 15 * 60_000).toISOString() });
+        // A dream due sooner elsewhere comes first
+        expect(plan(facts({ projects: [held, project(2, { dreamDueAt: at + 5 * 60_000 })] })).next).toEqual({ kind: "at", at: new Date(at + 5 * 60_000).toISOString() });
+        // Anyone really working somewhere: waiting for them
+        expect(plan(facts({ projects: [held, project(2, { builds: 1, active: "working" })] })).next).toEqual({ kind: "waiting", projects: ["P1", "P2"], changes: false });
+    });
 });
 
 describe("the daytime count", () => {
@@ -222,6 +232,25 @@ describe("the scheduler", () => {
         // Mine still waits for you; it was last touched an hour ago
         await scheduler.tick();
         expect((await deps.work.now()).next).toEqual({ kind: "waiting", projects: ["Mine"], changes: false });
+    });
+
+    test("when his session ends he looks again at once, so the when line doesn't keep saying he'll start", async () => {
+        const { ye, jobs, release } = gatedYe();
+        const { deps, scheduler, signs } = scheduled(ye);
+        const { project } = addProject(deps, "Shop", [await makeRepo()], [idea("One"), idea("Two")]);
+        await scheduler.tick();
+        await until(() => jobs.length === 1);
+        // You start working there meanwhile: Two waits for you, without another minute's tick
+        signs.set(project.id, { dirty: false, lastAt: noon().getTime() });
+        deps.work.stop();
+        release();
+        await deps.work.settled();
+        let next = (await deps.work.now()).next;
+        for (let i = 0; i < 100 && next.kind !== "waiting"; i++) {
+            await Bun.sleep(10);
+            next = (await deps.work.now()).next;
+        }
+        expect(next).toEqual({ kind: "waiting", projects: ["Shop"], changes: false });
     });
 
     test("the active window: older signs don't count, and a project can set its own", async () => {

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { branchFor, buildPrompt } from "./builds.ts";
+import { branchFor, buildPrompt, changes } from "./builds.ts";
 import { DEFAULT_BUILD_INSTRUCTIONS } from "./config/registry.ts";
 import { Store } from "./store.ts";
 import { testDeps } from "./testing/deps.ts";
@@ -34,6 +34,27 @@ async function runBuild(ye: (job: YeJob, repo: string) => Promise<YeOutcome>) {
     await deps.builds.settled();
     return { repo, build: deps.store.getBuild(started.id)! };
 }
+
+describe("what counts as a change, for Pause work", () => {
+    test("Ye's usual first looks around don't; edits, branch switches, tests and redirects do", () => {
+        const bash = (command: string) => changes("Bash", { command });
+        // Seen from Haiku at the start of real builds
+        expect(bash("git status && git branch --show-current && git branch -a && ls -la && cat CLAUDE.md YE.md AGENTS.md README.md 2>/dev/null; cat cli.js; ls test* tests* 2>/dev/null")).toBe(false);
+        expect(bash("find src test -type f | xargs ls -la; cat src/cli.js; echo ----; cat test/*/* test/* 2>/dev/null")).toBe(false);
+        expect(bash("git --no-pager log --oneline -5 && git diff HEAD~1 2>&1 | head -50")).toBe(false);
+        expect(bash("cat src/format.js; echo ----; bun test 2>&1 | tail -5")).toBe(true);
+        expect(bash("git checkout -b timothy/2-reject")).toBe(true);
+        expect(bash("git branch timothy/2")).toBe(true);
+        expect(bash("echo hi > notes.md")).toBe(true);
+        expect(bash("cat $(git rev-parse --show-toplevel)/x")).toBe(true);
+        expect(bash("find . -name '*.tmp' -delete")).toBe(true);
+        expect(changes("Bash", {})).toBe(true);
+        expect(changes("Edit", { path: "a.ts" })).toBe(true);
+        expect(changes("Write", { path: "a.ts" })).toBe(true);
+        expect(changes("Read", { path: "a.ts" })).toBe(false);
+        expect(changes("Grep", { pattern: "x" })).toBe(false);
+    });
+});
 
 describe("builds", () => {
     test("Ye branches, commits and switches back: the build lists its branch, no problems", async () => {

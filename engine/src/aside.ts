@@ -133,13 +133,16 @@ export function asideInstructions(repos: readonly string[], message: string): st
     ].join("\n");
 }
 
+/** The only risky commands a put-back may run: the pop itself, and undoing a pop that clashed */
+export const putBackCommands = (index: number): string[] => [`git stash pop stash@{${index}}`, "git reset --hard"];
+
 export function putBackPrompt(s: Stash, index: number): string {
     return [
         `Put the owner's set-aside changes back in ${s.repo}. Do nothing else.`,
         "",
         `They're the stash with the commit ${s.sha} ("${s.message}"), now \`stash@{${index}}\`. The repository is on ${s.branch} with no uncommitted changes.`,
-        `Run \`git stash pop stash@{${index}}\`.`,
-        "If it doesn't apply cleanly, don't force it and don't resolve anything: put the repository back the way it was (clean, on the same branch; git keeps the stash when pop fails), and end with a line starting with CONFLICT: that says which files clashed.",
+        `Run exactly \`git stash pop stash@{${index}}\`, as a command of its own.`,
+        "If it doesn't apply cleanly, don't force it and don't resolve anything: run exactly `git reset --hard` as a command of its own (the tree was clean before, so that only undoes the failed pop; git keeps the stash when pop fails), and end with a line starting with CONFLICT: that says which files clashed.",
         "Don't commit, switch branches or touch any other stash.",
     ].join("\n");
 }
@@ -296,13 +299,16 @@ export class Aside {
         const settings = this.config.effective(s.projectId);
         const { model, effort } = settings.models.chores;
         const started = performance.now();
-        const run = this.runYe({ cwd: s.repo, prompt: putBackPrompt(s, index!), model, effort, darioBaseUrl: settings.dario.baseUrl, timeoutMs: CHORE_MS })
+        // Ye's AUTO mode asks before `git stash pop` and `git reset --hard`, and a headless run can't ask: exactly these are allowed
+        const allow = putBackCommands(index!);
+        const run = this.runYe({ cwd: s.repo, prompt: putBackPrompt(s, index!), model, effort, darioBaseUrl: settings.dario.baseUrl, timeoutMs: CHORE_MS, allow })
             .catch((e: Error): YeOutcome => ({ ok: false, result: "", error: e.message, turns: 0, inputTokens: 0, outputTokens: 0 }))
             .then(async (out) => {
                 this.store.recordLlmCall({ purpose: "chore", model, inputTokens: out.inputTokens, outputTokens: out.outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0, durationMs: Math.round(performance.now() - started), ok: out.ok });
                 this.listed.delete(id);
                 if ((await stashIndex(s.repo, s.sha)) === null) this.store.setStashState(id, "back");
-                else this.store.setStashState(id, "conflict", (out.result.match(/CONFLICT:.*/)?.[0] ?? out.error ?? "They didn't go back cleanly.").trim());
+                // The line already says they didn't go back; only a reason is worth adding
+                else this.store.setStashState(id, "conflict", (out.result.match(/CONFLICT:.*/)?.[0] ?? out.error)?.trim() || null);
             })
             .finally(() => this.putting.delete(id));
         this.putting.set(id, run);

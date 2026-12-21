@@ -76,7 +76,7 @@ describe("pause work", () => {
         expect(Date.parse(build.hold.until!) - at.getTime()).toBeGreaterThanOrEqual(59 * MIN);
         const now = await deps.work.now();
         expect(now.handBack).toMatchObject({ project: "Shop", phase: "yours", problems: [] });
-        expect(now.parked).toEqual([{ buildId: build.id, projectId: project.id, project: "Shop", title: "Wishlist", hold: build.hold }]);
+        expect(now.parked).toEqual([{ buildId: build.id, proposalId: proposals[0]!.id, projectId: project.id, project: "Shop", title: "Wishlist", hold: build.hold }]);
         expect(now.queue.map((q) => q.proposal.id)).toEqual([proposals[0]!.id]);
         expect(now.failed).toEqual([]);
         expect(now.session).toBeNull();
@@ -204,7 +204,9 @@ describe("a paused build continues", () => {
         later(5 * MIN);
         await scheduler.tick();
         expect(deps.work.current()).toBeNull();
-        expect((await deps.work.now()).next).toEqual({ kind: "waiting", projects: ["Shop"], changes: false });
+        // Held for the time you needed, and you're not otherwise there: he goes on when it's over
+        const next = (await deps.work.now()).next;
+        expect(next).toEqual({ kind: "at", at: deps.work.parked()[0]!.hold.until! });
 
         later(20 * MIN);
         writeFileSync(join(repo, "mine.ts"), "mine");
@@ -217,7 +219,12 @@ describe("a paused build continues", () => {
         await scheduler.tick();
         await until(() => jobs.length === 2);
         expect(jobs[1]!.resume).toBe("s1");
+        // He's in it again: no "Shop is yours." next to "Working on Shop"
+        expect((await deps.work.now()).handBack).toBeNull();
         expect(jobs[1]!.prompt).toContain("Continue where you left off");
+        // Paused before anything was committed (as Haiku did for real): it isn't told about a WIP commit that doesn't exist
+        expect(jobs[1]!.prompt).toContain("Nothing of your work was committed before the pause");
+        expect(jobs[1]!.prompt).not.toContain("is committed on");
         expect(jobs[1]!.prompt).toContain(`- ${repo}: main`);
         release();
         await until(() => deps.store.latestBuild(proposals[0]!.id)?.status === "done");

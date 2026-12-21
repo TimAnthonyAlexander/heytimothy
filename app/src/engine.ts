@@ -179,7 +179,7 @@ export type Now = {
   // A paused build being put away, then "it's yours" for a while
   handBack: { projectId: number; project: string; phase: 'putting_back' | 'yours'; problems: string[]; at: string } | null
   // Builds you paused, waiting for the time you needed to be over
-  parked: { buildId: number; projectId: number; project: string; title: string; hold: Hold }[]
+  parked: { buildId: number; proposalId: number; projectId: number; project: string; title: string; hold: Hold }[]
   // Old uncommitted changes he asks you about
   oldChanges: { projectId: number; project: string; since: string; fingerprint: string }[]
   // Your changes a build set aside

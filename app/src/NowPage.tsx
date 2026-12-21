@@ -191,8 +191,10 @@ export function NowPage() {
   knownRuns.current ??= new Set(now.results.dreams.map((d) => d.runId))
   const mood: Mood = now.doing.kind === 'building' ? 'building' : now.doing.kind === 'dreaming' ? 'dreaming' : 'idle'
   const active = now.doing.kind === 'building' ? [now.doing.projectId] : now.doing.kind === 'dreaming' ? now.doing.projectIds : []
-  const blocked = now.queue.filter((q) => q.blocked !== null)
+  // A project he's asking about old changes in: the question says it, not also "can't start" for each build there
+  const blocked = now.queue.filter((q) => q.blocked !== null && !now.oldChanges.some((c) => c.projectId === q.proposal.projectId))
   const yours = now.handBack?.phase === 'yours' ? now.handBack : null
+  const parked = now.parked.filter((p) => !speech.covers?.includes(p.buildId))
 
   const press = (act: Act) => {
     switch (act.kind) {
@@ -303,7 +305,7 @@ export function NowPage() {
           </Box>
         )}
 
-        {now.failed.length + now.failedDreams.length + blocked.length + now.urgent.length + now.parked.length + now.oldChanges.length + now.stashes.length + (yours ? 1 : 0) > 0 && (
+        {now.failed.length + now.failedDreams.length + blocked.length + now.urgent.length + parked.length + now.oldChanges.length + now.stashes.length + (yours ? 1 : 0) > 0 && (
           <Box sx={{ mt: 6, width: '100%', maxWidth: 560 }}>
             {yours && <Ask text={handBackLine(yours)} project="" answers={[]} />}
             {now.oldChanges.map((c) => (
@@ -332,7 +334,7 @@ export function NowPage() {
                 }
               />
             ))}
-            {now.parked.map((p) => (
+            {parked.map((p) => (
               <Ask key={`p${p.buildId}`} text={`I paused ${p.title}. ${heldLine(p.hold)}`} project={p.project} answers={[]} />
             ))}
             {now.failedDreams.map((d) => (

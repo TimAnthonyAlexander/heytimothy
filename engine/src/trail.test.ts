@@ -17,6 +17,13 @@ describe("trail", () => {
         expect(stepFor("TodoWrite", { todos: [] }, roots)).toBeNull();
     });
 
+    test("Ye's `cd <repo> &&` prefix is skipped, and setting changes aside or putting them back is said plainly", () => {
+        expect(stepFor("Bash", { command: "cd /private/tmp/ht-shake/sandbox && git checkout -q main && git branch -a" }, roots)).toBe("Switching branches");
+        expect(stepFor("Bash", { command: 'git stash push --include-untracked -m "Hey Timothy: your changes from Dec 19, set aside to build X" && git status' }, roots)).toBe("Setting your old changes aside");
+        expect(stepFor("Bash", { command: "cd '/Users/tim/my app' && git stash pop stash@{1}" }, roots)).toBe("Putting your changes back");
+        expect(stepFor("Bash", { command: "cd /x && bun test" }, roots)).toBe("Running bun test");
+    });
+
     test("a path given as the folder's real path is shortened too", () => {
         const dir = mkdtempSync(join(tmpdir(), "heytimothy-trail-"));
         expect(shortPath(`${realpathSync(dir)}/src/a.ts`, [dir])).toBe("src/a.ts");

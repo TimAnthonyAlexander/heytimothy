@@ -32,6 +32,41 @@ export interface HandBack {
 const CHANGING = new Set(["Edit", "Write", "Bash"]);
 const WRAP_UP_MS = 15 * 60_000;
 
+// Shell commands that only look. Ye nearly always starts with `git status`, `ls` and `cat`, so
+// counting every Bash as a change would make a pause right after the start run a wrap-up for nothing.
+const LOOKING = new Set(["ls", "cat", "head", "tail", "grep", "rg", "pwd", "echo", "wc", "which", "file", "stat", "tree", "cd", "true", "type"]);
+const GIT_LOOKING = new Set(["status", "log", "diff", "show", "rev-parse", "ls-files", "blame", "grep", "shortlog", "describe"]);
+
+function onlyLooks(command: string): boolean {
+    // Output into a file (other than /dev/null or another stream), or a command inside a command: not just looking
+    const quiet = command.replace(/\d*>&\d+/g, "").replace(/[\d&]?>>?\s*\/dev\/null/g, "");
+    if (/[`>]|\$\(/.test(quiet)) return false;
+    return command
+        .split(/&&|\|\||[;|\n]/)
+        .map((part) => part.trim().split(/\s+/).filter(Boolean))
+        .filter((words) => words.length > 0)
+        .every((words) => {
+            const [first, ...rest] = words[0] === "xargs" ? words.slice(1) : words;
+            if (!first) return true;
+            if (first === "find") return !rest.some((w) => /^-(delete|exec|execdir|ok|fprint.*)$/.test(w));
+            if (first === "sed") return rest[0] === "-n" && !rest.some((w) => w.startsWith("-i"));
+            if (first !== "git") return LOOKING.has(first);
+            const [sub, ...args] = rest.filter((w, i) => !(i === 0 && w === "--no-pager"));
+            if (sub === "branch") return args.every((a) => ["--show-current", "-a", "-v", "-vv", "--list", "-r", "--all"].includes(a));
+            if (sub === "stash") return args[0] === "list" || args[0] === "show";
+            if (sub === "remote") return args.every((a) => a === "-v");
+            return sub !== undefined && GIT_LOOKING.has(sub);
+        });
+}
+
+/** Whether a tool Ye started may have changed the project */
+export function changes(name: string, args: unknown): boolean {
+    if (!CHANGING.has(name)) return false;
+    if (name !== "Bash") return true;
+    const command = (args as { command?: unknown } | null)?.command;
+    return typeof command !== "string" || !onlyLooks(command);
+}
+
 /** The branch name setting with {id} and {title} filled in */
 export const branchFor = (pattern: string, proposal: Proposal): string =>
     pattern.replaceAll("{id}", String(proposal.id)).replaceAll("{title}", slug(proposal.title) || "build");
@@ -75,10 +110,12 @@ export function wrapUpPrompt(before: readonly { readonly repo: string; readonly 
 }
 
 /** Told to a parked build's Ye when it continues its session */
-export function resumePrompt(before: readonly { readonly repo: string; readonly branch: string }[], branch: string, first?: string): string {
+export function resumePrompt(before: readonly { readonly repo: string; readonly branch: string }[], branch: string, first?: string, committed = true): string {
     return [
         "Continue where you left off: the owner's pause is over.",
-        `Your work in progress is committed on \`${branch}\`. Switch back to it in the repositories you changed, finish the work, and keep to the same instructions as before.`,
+        committed
+            ? `Your work in progress is committed on \`${branch}\`. Switch back to it in the repositories you changed, finish the work, and keep to the same instructions as before.`
+            : `Nothing of your work was committed before the pause, so start the work again on \`${branch}\` (make it if it doesn't exist), finish it, and keep to the same instructions as before.`,
         "",
         "Every repository is on the owner's branch now:",
         ...onBranches(before),
@@ -166,14 +203,18 @@ export class BuildService {
         const branch = parked?.branch ?? branchFor(settings.build.branchName, proposal);
         const { model, effort } = settings.models.implementor;
         const build = this.store.startBuild({ proposalId, projectId: project.id, branch, model, auto: opts.auto });
+        // Working there again: "it's yours" isn't true anymore
+        if (this.handBack?.projectId === project.id) this.handBack = null;
         const started = performance.now();
         const trail = trailKey("build", build.id);
         const roots = [...project.codeFolders, ...project.docFolders];
         const setAside = aside && { repos: aside.repos, message: stashMessage(aside.since, proposal.title), branches: new Map(before.map((b) => [b.repo, b.branch])) };
         const first = setAside ? asideInstructions(setAside.repos, setAside.message) : undefined;
+        // Whether the pause left any work on his branch (the wrap-up commits it; nothing to commit, nothing there)
+        const committed = !!parked?.branches.some((b) => b.commits > 0);
         const prompt = parked?.yeSession
-            ? resumePrompt(before, branch, first)
-            : parked
+            ? resumePrompt(before, branch, first, committed)
+            : parked && committed
               ? `${buildPrompt(project, proposal, branch, settings.build.instructions, first)}\n\nAn earlier run of yours on this was paused; its work in progress is committed on \`${branch}\`. Switch to that branch and continue from there.`
               : buildPrompt(project, proposal, branch, settings.build.instructions, first);
         const run = { abort: new AbortController(), changed: false, hold: null as Hold | null };
@@ -189,7 +230,7 @@ export class BuildService {
                 resume,
                 signal,
                 onTool: (name, args) => {
-                    if (CHANGING.has(name)) run.changed = true;
+                    if (changes(name, args)) run.changed = true;
                     pushStep(trail, stepFor(name, args, roots));
                 },
             }).catch(failed);

@@ -24,6 +24,8 @@ export interface Candidate {
     readonly allowed: boolean;
     // You're working in it: it holds uncommitted changes, or you showed signs of work lately
     readonly active: "changes" | "working" | null;
+    // Only a pause with a set time keeps him out (no signs of you): free again then (ms)
+    readonly heldUntil?: number;
     // Go'd proposals he could build there (counting ones only your changes hold back)
     readonly builds: number;
     // When a dream about it is due (ms); null: nothing to read
@@ -113,8 +115,10 @@ export function plan(f: PlanFacts): Plan {
     const dreams = free.filter(due);
     if (dreams.length) return { next: { kind: "soon" }, start: { kind: "dream", projects: dreams.map((p) => p.id) } };
     const held = mine.filter((p) => p.active && (p.builds > 0 || due(p)));
-    if (held.length) return { next: { kind: "waiting", projects: held.map((p) => p.name), changes: held.every((p) => p.active === "changes") } };
-    const soonest = Math.min(...mine.flatMap((p) => (p.dreamDueAt === null ? [] : [p.dreamDueAt])));
+    // Held only by a pause with a set time (you paused him and aren't otherwise there): he knows when he goes on
+    const timed = held.every((p) => p.heldUntil !== undefined);
+    if (held.length && !timed) return { next: { kind: "waiting", projects: held.map((p) => p.name), changes: held.every((p) => p.active === "changes") } };
+    const soonest = Math.min(...mine.flatMap((p) => (p.heldUntil !== undefined && (p.builds > 0 || due(p)) ? [p.heldUntil] : p.dreamDueAt === null ? [] : [p.dreamDueAt])));
     if (!Number.isFinite(soonest)) return { next: { kind: "nothing" } };
     const d = new Date(soonest);
     const at = inWindow(d, a) ? d : firstInWindow(nextHour(d), a);
@@ -130,7 +134,7 @@ export interface Probes {
 export class Scheduler {
     private projects: Candidate[] | null = null;
     private battery: Battery | null = null;
-    private ticking = false;
+    private ticking: Promise<void> | null = null;
     private readonly clock: () => Date;
 
     constructor(
@@ -142,6 +146,8 @@ export class Scheduler {
     ) {
         this.clock = probes.clock ?? (() => new Date());
         work.schedule = (at) => this.next(at);
+        // What the last look found is stale once a session ends (its builds are done, a project is held) or you answer about old changes
+        work.relook = () => this.tick();
     }
 
     private facts(at: Date, projects: Candidate[] | null): PlanFacts {
@@ -163,17 +169,14 @@ export class Scheduler {
         return plan(this.facts(at, this.projects)).next;
     }
 
-    /** Run every minute */
-    async tick(): Promise<void> {
-        if (this.ticking) return;
-        this.ticking = true;
-        try {
-            await this.step(this.clock());
-        } catch (e) {
-            console.error(`Schedule failed: ${(e as Error).message}`);
-        } finally {
-            this.ticking = false;
-        }
+    /** Run every minute, and when a session ends; a look already under way is waited for, not doubled */
+    tick(): Promise<void> {
+        this.ticking ??= this.step(this.clock())
+            .catch((e: Error) => console.error(`Schedule failed: ${e.message}`))
+            .finally(() => {
+                this.ticking = null;
+            });
+        return this.ticking;
     }
 
     private low(battery: Battery | null, a: Auto): boolean {
@@ -239,11 +242,17 @@ export class Scheduler {
                 const dirty = signs.dirty && !aside;
                 // You paused him here: out until the time you needed is over, or (until you're done) as if you'd just been working
                 const paused = parked.filter((b) => b.projectId === p.id);
-                const held = paused.some((b) => b.hold.until !== null && Date.parse(b.hold.until) > now);
+                const holds = paused.flatMap((b) => (b.hold.until !== null && Date.parse(b.hold.until) > now ? [Date.parse(b.hold.until)] : []));
                 const lastAt = Math.max(signs.lastAt, ...paused.filter((b) => b.hold.done).map((b) => Date.parse(b.finishedAt ?? b.startedAt)));
-                const active = dirty ? "changes" : held || now - lastAt < a.activeHours * HOUR ? "working" : null;
+                const recent = now - lastAt < a.activeHours * HOUR;
+                const active = dirty ? "changes" : holds.length || recent ? "working" : null;
                 const reasons = dirty ? [] : await Promise.all(items.map((q) => this.work.blocked(q.id)));
-                return { ...base, active, builds: dirty ? items.length : reasons.filter((r) => r === null).length };
+                return {
+                    ...base,
+                    active,
+                    ...(!dirty && !recent && holds.length ? { heldUntil: Math.max(...holds) } : {}),
+                    builds: dirty ? items.length : reasons.filter((r) => r === null).length,
+                };
             }),
         );
     }

@@ -36,6 +36,8 @@ export type Speech = {
   // The project he talks about: his eye turns to it
   focus: number | null
   act: Act
+  // Paused builds this already talks about, so the list below doesn't say it again
+  covers?: number[]
 }
 
 export function speak(state: Now, at = Date.now()): Speech {
@@ -71,7 +73,20 @@ export function speak(state: Now, at = Date.now()): Speech {
       if (state.session) return { line: 'Getting ready.', focus: null, act: stop }
       const back = cameBack(state)
       if (back) return back
-      const ready = state.queue.filter((q) => q.blocked === null)
+      // A build you paused isn't news to build: it says when it goes on (or go on now)
+      const parked = new Set(state.parked.map((p) => p.proposalId))
+      const ready = state.queue.filter((q) => q.blocked === null && !parked.has(q.proposal.id))
+      const goOn = state.parked.filter((p) => state.queue.some((q) => q.proposal.id === p.proposalId && q.blocked === null))
+      if (ready.length === 0 && goOn.length > 0) {
+        const first = goOn[0]!
+        return {
+          line: goOn.length === 1 ? `I paused ${first.title}.` : `I paused ${goOn.length} builds.`,
+          detail: goOn.length === 1 ? heldLine(first.hold, new Date(at)) : `${names(goOn.map((p) => p.title))}. ${heldLine(first.hold, new Date(at))}`,
+          focus: first.projectId,
+          covers: goOn.map((p) => p.buildId),
+          act: { kind: 'work', label: 'Go on now', quiet: true },
+        }
+      }
       if (ready.length > 0) {
         const where = [...new Set(ready.map((q) => q.project))]
         const first = state.projects.find((p) => p.name === where[0])

@@ -78,9 +78,12 @@ export function stepFor(tool: string, input: unknown, roots: readonly string[]):
         case "Glob":
             return `Looking for ${clip(str("pattern"), 40)}`;
         case "Bash": {
-            const cmd = str("command").trim();
+            // Ye often starts with `cd <repo> &&`; what follows is the step
+            const cmd = str("command").trim().replace(/^cd\s+("[^"]*"|'[^']*'|\S+)\s*&&\s*/, "");
             if (/^git commit\b/.test(cmd)) return "Committing";
             if (/^git (switch|checkout)\b/.test(cmd)) return `Switching branches`;
+            if (/^git stash push\b/.test(cmd)) return "Setting your old changes aside";
+            if (/^git stash pop\b/.test(cmd)) return "Putting your changes back";
             return `Running ${clip(cmd)}`;
         }
         case "Diagnostics":
