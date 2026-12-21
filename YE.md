@@ -100,6 +100,8 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - (?) Each project gets a monthly allowance (e.g. 20€). The harness may use part of it (e.g. 50%) autonomously for business decisions, maybe still with Tim's approval.
 - The money sits in a bank subaccount (Tim uses bunq). The harness's tool code uses only that one account. **The LLM never calls any API itself.**
 - Money decisions can go through a small board.
+- (2026-12-21) The API key and the choice of sub-account live in the harness. Every tool any LLM gets (payments, transfers, card) is limited by the harness to exactly that sub-account and the card linked to it, so the key itself needs no limit. No LLM ever sees the key.
+- For testing, Tim can create a sub-account with a few cents on it and a card connected only to that account. Tim's homepage project (`~/taa-api`, `~/taa-frontend`) already talks to bunq (`BunqClient.php`, a `/bunq` page). One step at a time; unsure details get figured out together.
 
 ### Measuring outcomes
 - (?) Feedback or A/B tooling to see how features turn out.
