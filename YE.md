@@ -95,6 +95,15 @@ When you add to this file, keep the split. Never move something from Part 2 to P
 - Per project per week, it may build a feature and show it: on staging, as a test, a short video (Tim Studio, a local playbook of scripts for making videos with an agent), PPTX, screenshots, "test this", or a mix.
 - Tim gets one presentation across all his projects: what it suggested, what he approved, and so on.
 - Projects have different people (Tim's projects involve different groups of friends, some overlapping). There needs to be an easy way to show each group its part. Details later.
+- (2026-12-21) The Presentation page as built (a weekly report) is "unusable" and has nothing to do with presentations; its content gets deleted. It will show past presentations and perhaps the rough agenda of the next one.
+
+### Navigation, reviews and building one change at a time (2026-12-21)
+- Navigation: Now (Tim really likes it), then a place to decide on undecided dreamt-up ideas (for the weekly freeze), then Reviews, then Presentation. "Weekly freeze" isn't the logical nav item.
+- The problem with building every change from main: the AI can make thousands of edits across many changes, half of them possibly related, each starting from main. That means double or triple work at merge time and is too risky. Working with Ye directly works well because the human is there, reviews and tests at the end, and the change is either on main already or merged once.
+- So in a project the next task waits until the previous one is reviewed: approved, declined, or sent back. A sent-back one is automatically the next task.
+- Reviews: built but not yet merged changes. Each has a quick explanation of how to test it (e.g. "try on localhost:8080 on the profile page; before X, now Y"). Approve: Ye merges it. Decline: dropped outright. Change: Tim's comment on the implementation, which reworks it.
+- A setting: auto-approve after N hours (e.g. 12) without a decision. On, the change gets approved and merged, so Timothy can continue the next day and work on his own without Tim being there in between.
+- No pushing unless approved by hand. A setting, off by default, may allow pushing auto-approved changes. (?)
 
 ### Money
 - (?) Each project gets a monthly allowance (e.g. 20€). The harness may use part of it (e.g. 50%) autonomously for business decisions, maybe still with Tim's approval.
