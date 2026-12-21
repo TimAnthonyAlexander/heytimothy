@@ -55,16 +55,15 @@ function Summary({ text }: { text: string }) {
   const long = text.length > 280 || text.split('\n').length > 4
   return (
     <Box sx={{ mt: 1 }}>
-      <Typography
+      <Box
         sx={{
           fontSize: '0.8125rem',
           color: 'text.secondary',
-          whiteSpace: 'pre-wrap',
-          ...(open || !long ? {} : { display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }),
+          ...(open || !long ? {} : { maxHeight: '4.5em', overflow: 'hidden', maskImage: 'linear-gradient(to bottom, black 60%, transparent)' }),
         }}
       >
-        {text}
-      </Typography>
+        <Markdown text={text} />
+      </Box>
       {long && (
         <ButtonBase onClick={() => setOpen((v) => !v)} sx={{ ...gray, mt: 0.25, borderRadius: 1, '&:hover': { color: 'text.primary' } }}>
           {open ? 'Less' : 'What I did, in full'}
