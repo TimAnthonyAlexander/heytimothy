@@ -11,9 +11,10 @@ import type { NewProject, Store } from "./store.ts";
 import type { Summaries } from "./summaries.ts";
 import { introLater } from "./intro.ts";
 import { answerSchedule, conversation, startIntro, talk as talkTo, TalkError, undoAction, type Looking } from "./talk.ts";
+import { usageReport } from "./usage.ts";
 import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
-export const ENGINE_VERSION = "0.7.0";
+export const ENGINE_VERSION = "0.8.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server.
 const ALLOWED_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "http://localhost:1420", "http://127.0.0.1:1420"]);
@@ -157,6 +158,9 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
             return json(req, 200, { settings: deps.config.describe() });
         }
     }
+
+    // Your plan's windows per seat as dario reads them, the limits now, and today's tokens per project
+    if (m === "GET" && pathname === "/usage") return json(req, 200, { usage: await usageReport(deps.store, deps.config, deps.work.usage) });
 
     if (pathname === "/freeze" && m === "GET") return json(req, 200, deps.freeze.overview());
     if (m === "POST" && pathname === "/freeze/open") {

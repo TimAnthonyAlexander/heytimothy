@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Box, ButtonBase } from '@mui/material'
 import type { Setting, SettingValue } from './engine'
 import { QuietSelect, TextInput } from './ui/fields'
@@ -121,13 +121,14 @@ function Row({ setting, onChange, inProject }: { setting: Setting; onChange: Cha
   )
 }
 
-/** Settings as rows, one section per group, each saving on its own */
-export function SettingRows({ settings, onChange, inProject = false }: { settings: Setting[]; onChange: Change; inProject?: boolean }) {
+/** Settings as rows, one section per group, each saving on its own; `extra` goes at the top of a group's section */
+export function SettingRows({ settings, onChange, inProject = false, extra = {} }: { settings: Setting[]; onChange: Change; inProject?: boolean; extra?: Record<string, ReactNode> }) {
   const groups = [...new Set(settings.map((s) => s.group))]
   return (
     <>
       {groups.map((group) => (
         <SettingsSection key={group} title={group}>
+          {extra[group]}
           {settings
             .filter((s) => s.group === group)
             .map((s) => (

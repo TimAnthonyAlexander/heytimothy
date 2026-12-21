@@ -145,8 +145,9 @@ export class Summaries {
     constructor(
         private readonly store: Store,
         private readonly config: SettingsService,
-        // Paused ("don't use my tokens today"): nothing is written unless you asked for it
-        private readonly paused: (at: Date) => boolean = () => false,
+        // Paused ("don't use my tokens today"), or the project's daily budget is used up: nothing
+        // is written unless you asked for it
+        private readonly paused: (at: Date, projectId: number) => boolean = () => false,
     ) {}
 
     view(projectId: number): SummaryView {
@@ -177,7 +178,7 @@ export class Summaries {
             if (!force) {
                 const last = this.checked.get(projectId);
                 if (last !== undefined && at.getTime() - last < CHECK_EVERY_MS) return false;
-                if (this.paused(at)) return false;
+                if (this.paused(at, projectId)) return false;
             }
             this.checked.set(projectId, at.getTime());
             if (this.queued.has(projectId)) {
@@ -188,7 +189,7 @@ export class Summaries {
             if (!this.due(projectId, hash, at, force) || this.queued.has(projectId)) return false;
             this.queued.add(projectId);
             this.chain = this.chain
-                .then(() => this.write(projectId, at))
+                .then(() => this.write(projectId, at, !force))
                 .catch(() => {})
                 .finally(() => {
                     this.queued.delete(projectId);
@@ -212,14 +213,15 @@ export class Summaries {
         return force || !failed || failed.key !== `${hash}\n${notes}` || at.getTime() - failed.at >= RETRY_AFTER_MS;
     }
 
-    private async write(projectId: number, at: Date): Promise<void> {
+    /** `auto`: written because it was due, not because you corrected it; counts toward the project's daily budget */
+    private async write(projectId: number, at: Date, auto: boolean): Promise<void> {
         const project = this.store.getProject(projectId);
         // Switched off while it waited
         if (!project || project.off) return;
         const gathered = await centralFiles(project);
         const notes = this.store.projectSummary(projectId)?.ownerNotes ?? "";
         const settings = this.config.effective(projectId);
-        const out = await runRole(summarizerRole(settings.models.summary), summarizerPrompt(project, notes, gathered), project, { baseUrl: settings.dario.baseUrl, store: this.store });
+        const out = await runRole(summarizerRole(settings.models.summary), summarizerPrompt(project, notes, gathered), project, { baseUrl: settings.dario.baseUrl, store: this.store, projectId, auto });
         if (!out.result) {
             this.failed.set(projectId, { key: `${gathered.hash}\n${notes}`, at: at.getTime() });
             return;

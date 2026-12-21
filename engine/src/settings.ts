@@ -29,6 +29,8 @@ export interface Settings {
         readonly staleAfterHours: number;
         readonly oldChanges: "ask" | "never_touch";
     };
+    readonly usage: { readonly dayFiveHour: number; readonly nightFiveHour: number; readonly week: number; readonly leftover: boolean };
+    readonly budget: { readonly millionsPerDay: number };
     readonly widget: { readonly enabled: boolean };
     readonly dream: { readonly direction: string };
     readonly dario: { readonly baseUrl: string };

@@ -8,6 +8,7 @@ import type { Battery } from "./power.ts";
 import type { Settings, SettingsService } from "./settings.ts";
 import type { SignReader } from "./signs.ts";
 import type { Project, Store } from "./store.ts";
+import { overBudget, type UsageService, type UsageView, type WindowUse } from "./usage.ts";
 import { WorkError, type Next, type WorkKind, type WorkService } from "./work.ts";
 
 // Daytime, when the daily limit counts: from 8:00 until 22:00 local time
@@ -30,7 +31,20 @@ export interface Candidate {
     readonly builds: number;
     // When a dream about it is due (ms); null: nothing to read
     readonly dreamDueAt: number | null;
+    // When a dream may come early, with capacity left over before a reset (half the wait); only once dreamt about
+    readonly dreamEarlyAt?: number | null;
+    // Its daily token budget for his own work is used up: nothing more there today
+    readonly overBudget?: boolean;
 }
+
+/** A usage window as the plan needs it: percent used, and when it resets (ms; null: not known) */
+export interface PlanWindow {
+    readonly used: number;
+    readonly resetAt: number | null;
+}
+
+// Leftover capacity: a window resetting this soon with less than this used is worth spending
+export const LEFTOVER = { fiveHour: { withinMs: HOUR, below: 50 }, week: { withinMs: 24 * HOUR, below: 60 } } as const;
 
 export interface PlanFacts {
     readonly at: Date;
@@ -44,6 +58,18 @@ export interface PlanFacts {
     readonly battery: Battery | null;
     // null: not looked at yet
     readonly projects: readonly Candidate[] | null;
+    // Your plan's windows as dario reads them; a window that's null or missing is unknown and never holds him back
+    readonly usage?: { readonly fiveHour: PlanWindow | null; readonly week: PlanWindow | null } | null;
+    // The `usage.*` settings; none: no limits
+    readonly limits?: Settings["usage"];
+}
+
+/** A window resets soon with plenty unused: worth spending inside his hours */
+export function leftover(f: Pick<PlanFacts, "at" | "usage" | "limits">): boolean {
+    if (!f.limits?.leftover || !f.usage) return false;
+    const now = f.at.getTime();
+    const soon = (w: PlanWindow | null, l: { withinMs: number; below: number }) => !!w && w.resetAt !== null && w.resetAt > now && w.resetAt - now <= l.withinMs && w.used < l.below;
+    return soon(f.usage.fiveHour, LEFTOVER.fiveHour) || soon(f.usage.week, LEFTOVER.week);
 }
 
 export interface Plan {
@@ -98,17 +124,30 @@ export function plan(f: PlanFacts): Plan {
         const at = firstInWindow(nextHour(f.at), a);
         return { next: at ? { kind: "at", at: at.toISOString() } : { kind: "nothing" } };
     }
-    if (isDaytime(f.at) && f.autoStartsToday >= a.daytimeCap) {
+    // Your plan: the week first (it lasts longest), then the 5-hour window; unknown never holds him back
+    const u = f.usage;
+    const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
+    if (f.limits && u?.week && u.week.used > f.limits.week) return { next: { kind: "week", used: u.week.used, resetAt: iso(u.week.resetAt) } };
+    const fiveHourLimit = isDaytime(f.at) ? f.limits?.dayFiveHour : f.limits?.nightFiveHour;
+    if (fiveHourLimit !== undefined && u?.fiveHour && u.fiveHour.used > fiveHourLimit) return { next: { kind: "window", used: u.fiveHour.used, resetAt: iso(u.fiveHour.resetAt) } };
+    const spare = leftover(f);
+    // Capacity left over before a reset: one more by day (never when you set no daytime work at all)
+    const cap = a.daytimeCap > 0 && spare ? a.daytimeCap + 1 : a.daytimeCap;
+    if (isDaytime(f.at) && f.autoStartsToday >= cap) {
         const until = firstInWindow(atHour(f.at, DAYTIME.to), a);
-        return { next: { kind: "capped", done: f.autoStartsToday, cap: a.daytimeCap, until: until?.toISOString() ?? null } };
+        return { next: { kind: "capped", done: f.autoStartsToday, cap, until: until?.toISOString() ?? null } };
     }
     const b = f.battery;
     if (b && !b.onPower && b.percent !== null && b.percent < a.batteryStart) return { next: { kind: "battery", percent: b.percent } };
     if (!f.projects) return { next: { kind: "soon" } };
 
     const now = f.at.getTime();
-    const mine = f.projects.filter((p) => p.allowed);
-    const due = (p: Candidate) => p.dreamDueAt !== null && p.dreamDueAt <= now;
+    const allowed = f.projects.filter((p) => p.allowed);
+    // Projects whose budget is used up wait for tomorrow
+    const spent = allowed.filter((p) => p.overBudget);
+    const mine = allowed.filter((p) => !p.overBudget);
+    // With capacity left over, a dream may come early (half the wait)
+    const due = (p: Candidate) => (p.dreamDueAt !== null && p.dreamDueAt <= now) || (spare && p.dreamEarlyAt != null && p.dreamEarlyAt <= now);
     const free = mine.filter((p) => !p.active);
     const builds = free.filter((p) => p.builds > 0);
     if (builds.length) return { next: { kind: "soon" }, start: { kind: "work", projects: builds.map((p) => p.id) } };
@@ -126,6 +165,12 @@ export function plan(f: PlanFacts): Plan {
             return [p.heldUntil !== undefined ? Math.max(p.heldUntil, ready) : ready];
         }),
     );
+    const waitingOnBudget = spent.filter((p) => p.builds > 0 || due(p));
+    const tomorrow = atHour(f.at, 24).getTime();
+    if (waitingOnBudget.length && !(soonest < tomorrow)) {
+        const at = firstInWindow(new Date(tomorrow), a);
+        return { next: { kind: "budget", projects: waitingOnBudget.map((p) => p.name), at: at?.toISOString() ?? null } };
+    }
     if (!Number.isFinite(soonest)) return { next: { kind: "nothing" } };
     const d = new Date(soonest);
     const at = inWindow(d, a) ? d : firstInWindow(nextHour(d), a);
@@ -136,6 +181,15 @@ export interface Probes {
     readonly battery: () => Promise<Battery | null>;
     readonly signs: SignReader;
     readonly clock?: () => Date;
+    // dario's usage windows; none: unknown, which never holds him back
+    readonly usage?: UsageService;
+}
+
+/** A window as of `at`: one whose reset passed since dario was asked has started over */
+function planWindow(w: WindowUse | null, at: Date): PlanWindow | null {
+    if (!w) return null;
+    const resetAt = w.resetAt === null ? null : Date.parse(w.resetAt);
+    return resetAt !== null && resetAt <= at.getTime() ? { used: 0, resetAt: null } : { used: w.usedPercent, resetAt };
 }
 
 export class Scheduler {
@@ -157,11 +211,14 @@ export class Scheduler {
         work.relook = () => this.tick();
     }
 
-    private facts(at: Date, projects: Candidate[] | null): PlanFacts {
+    private facts(at: Date, projects: Candidate[] | null, usage: UsageView | null = this.probes.usage?.peek() ?? null): PlanFacts {
         const session = this.work.current();
+        const settings = this.config.effective();
         return {
             at,
-            auto: this.config.effective().auto,
+            auto: settings.auto,
+            usage: usage && { fiveHour: planWindow(usage.fiveHour, at), week: planWindow(usage.week, at) },
+            limits: settings.usage,
             paused: this.work.pausedUntil(at),
             freezeOpen: this.store.openFreeze() !== null,
             session: session && { auto: session.auto },
@@ -203,27 +260,30 @@ export class Scheduler {
 
         const all = this.store.listProjects();
         await this.probes.signs.look(all, this.workingIn(), at.getTime());
+        // Asked at most once a minute; a dario that doesn't answer is unknown
+        const usage = (await this.probes.usage?.read()) ?? null;
         // Only look closer when nothing else holds him back
-        if (plan(this.facts(at, null)).next.kind !== "soon") return;
+        if (plan(this.facts(at, null, usage)).next.kind !== "soon") return;
         this.projects = await this.candidates(all, at);
-        const decided = plan(this.facts(at, this.projects));
+        const decided = plan(this.facts(at, this.projects, usage));
         if (!decided.start) return;
         await this.work.start(decided.start.kind, undefined, { projects: decided.start.projects, gate: (id) => this.gate(id) }).catch((e: Error) => {
             if (!(e instanceof WorkError)) throw e;
         });
     }
 
-    /** Before each build or dream of his own session: still his time, and still a project you're not in */
+    /** Before each build or dream of his own session: still his time, your plan has room, and still a project you're not in and with budget left */
     private async gate(projectId: number): Promise<"go" | "skip" | "end"> {
         const at = this.clock();
         const battery = await this.probes.battery();
+        const usage = (await this.probes.usage?.read()) ?? null;
         // Once started he goes on down to the stop level
-        const facts = { ...this.facts(at, null), session: null, battery: this.low(battery, this.config.effective().auto) ? battery : null };
+        const facts = { ...this.facts(at, null, usage), session: null, battery: this.low(battery, this.config.effective().auto) ? battery : null };
         if (plan(facts).next.kind !== "soon") return "end";
         const project = this.store.getProject(projectId);
         if (!project) return "skip";
         const [c] = await this.candidates([project], at);
-        return c!.allowed && !c!.active ? "go" : "skip";
+        return c!.allowed && !c!.active && !c!.overBudget ? "go" : "skip";
     }
 
     private workingIn(): Set<number> {
@@ -240,8 +300,9 @@ export class Scheduler {
                 const a = this.config.effective(p.id).auto;
                 const last = this.store.dreamRuns(p.id, 1)[0];
                 const dreamDueAt = p.codeFolders.length + p.docFolders.length === 0 ? null : last ? Date.parse(last.startedAt) + a.dreamEveryHours * HOUR : 0;
+                const dreamEarlyAt = dreamDueAt !== null && last ? Date.parse(last.startedAt) + (a.dreamEveryHours / 2) * HOUR : null;
                 // Switched off: not even a candidate for later
-                const base = { id: p.id, name: p.name, allowed: a.allowed && !p.off, dreamDueAt };
+                const base = { id: p.id, name: p.name, allowed: a.allowed && !p.off, dreamDueAt, dreamEarlyAt, overBudget: overBudget(this.store, this.config, p.id, at) };
                 if (!base.allowed) return { ...base, active: null, builds: 0 };
                 const signs = await this.probes.signs.of(p);
                 const items = queue.filter((q) => q.projectId === p.id);

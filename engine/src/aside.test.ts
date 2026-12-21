@@ -90,8 +90,8 @@ describe("reading git", () => {
                 '{"ts":"2026-12-21T15:09:50',
             ].join("\n"),
         );
-        expect(sessionUsage(home, "s1", Date.parse("2026-12-21T15:09:47Z"))).toEqual({ turns: 2, inputTokens: 4 + 770 + 42667 + 2 + 887 + 43437, outputTokens: 321 });
-        expect(sessionUsage(home, "nope", 0)).toEqual({ turns: 0, inputTokens: 0, outputTokens: 0 });
+        expect(sessionUsage(home, "s1", Date.parse("2026-12-21T15:09:47Z"))).toEqual({ turns: 2, inputTokens: 4 + 770 + 42667 + 2 + 887 + 43437, outputTokens: 321, cacheReadTokens: 42667 + 43437 });
+        expect(sessionUsage(home, "nope", 0)).toEqual({ turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 });
     });
 
     test("a resumed run counts only its own tokens, not the whole session's that Ye's summary reports", async () => {

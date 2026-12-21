@@ -13,6 +13,7 @@ import type { SettingsService } from "./settings.ts";
 import { lastActivity, repoRoot } from "./git.ts";
 import type { Build, Hold, Project, Proposal, Store } from "./store.ts";
 import { recentSteps, trailKey, type Step } from "./trail.ts";
+import { limitsAt, type UsageService, type UsageView } from "./usage.ts";
 
 export type WorkKind = "work" | "dream";
 
@@ -88,8 +89,14 @@ export type Next =
     // The daytime limit is reached; `until` null: not within a week
     | { readonly kind: "capped"; readonly done: number; readonly cap: number; readonly until: string | null }
     | { readonly kind: "battery"; readonly percent: number }
+    // Your 5-hour window is over the limit for now (by day or night); `resetAt` null: dario doesn't say
+    | { readonly kind: "window"; readonly used: number; readonly resetAt: string | null }
+    // Your weekly window is over its limit
+    | { readonly kind: "week"; readonly used: number; readonly resetAt: string | null }
     // Everything there is to do is in projects you're working in; `changes`: all of them hold uncommitted changes
     | { readonly kind: "waiting"; readonly projects: readonly string[]; readonly changes: boolean }
+    // What's left to do is in projects whose daily budget is used up; `at`: when he may go on (tomorrow, in his hours)
+    | { readonly kind: "budget"; readonly projects: readonly string[]; readonly at: string | null }
     | { readonly kind: "nothing" }
     // Within the minute
     | { readonly kind: "soon" };
@@ -146,6 +153,8 @@ export interface Now {
     readonly stashes: readonly StashView[];
     // The when line offers the intro to working on his own: never set up, not put off lately
     readonly intro: boolean;
+    // Your plan's windows as dario last read them, with the limits he holds to now
+    readonly usage: (UsageView & { readonly limits: { readonly fiveHour: number; readonly week: number } }) | null;
 }
 
 // How long "lairner is yours" stays: on the Now page, and in the widget before it goes
@@ -171,6 +180,8 @@ export class WorkService {
     schedule: ((at: Date) => Next) | null = null;
     /** Called when a session ends or an answer changes what may be built; the scheduler looks again at once, so `next` isn't left saying what it said before */
     relook: (() => Promise<void>) | null = null;
+    /** dario's usage windows, for the Now page */
+    usage: UsageService | null = null;
 
     constructor(
         private readonly store: Store,
@@ -524,6 +535,7 @@ export class WorkService {
             oldChanges: (this.aside?.questions() ?? []).filter((q) => !this.store.getProject(q.projectId)?.off),
             stashes: this.aside ? await this.aside.stashes() : [],
             intro: next.kind === "manual" && introOffered(this.store, this.config, at),
+            usage: this.usage ? { ...this.usage.peek(), limits: limitsAt(this.config.effective().usage, at) } : null,
         };
     }
 

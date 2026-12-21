@@ -26,6 +26,7 @@ import {
   shownDreams,
   speak,
   stashLine,
+  usageLine,
   whenLine,
   type Act,
 } from './voice'
@@ -248,6 +249,8 @@ export function NowPage() {
     }),
   )
   const { act } = speech
+  // Your plan, only when a window is close to the limit he holds to
+  const planLine = usageLine(now.usage, now.next)
 
   return (
     <Box sx={{ px: 5, pt: 4, pb: 8 }}>
@@ -399,6 +402,11 @@ export function NowPage() {
         <Box sx={{ mt: 6 }}>
           <WhenLine now={now} busy={busy} run={(call) => void run(call)} />
         </Box>
+        {planLine && (
+          <Typography variant="body2" color="textSecondary" sx={{ mt: 1, fontSize: '0.75rem' }}>
+            {planLine}
+          </Typography>
+        )}
         {now.nextFreezeAt && (
           <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
             Your weekly freeze is <When iso={now.nextFreezeAt} />

@@ -27,8 +27,11 @@ export interface YeOutcome {
     readonly error?: string;
     readonly sessionId?: string;
     readonly turns: number;
+    // All input, cache reads included
     readonly inputTokens: number;
     readonly outputTokens: number;
+    // The part of `inputTokens` read from the prompt cache, when known
+    readonly cacheReadTokens?: number;
 }
 
 export type YeRunner = (job: YeJob) => Promise<YeOutcome>;
@@ -66,6 +69,7 @@ export function parseSummary(stdout: string): YeOutcome | null {
             turns: typeof s.turns === "number" ? s.turns : 0,
             inputTokens: (usage.inputTokens ?? 0) + (usage.cachedTokens ?? 0),
             outputTokens: usage.outputTokens ?? 0,
+            cacheReadTokens: usage.cachedTokens ?? 0,
         };
     } catch {
         return null;
@@ -135,8 +139,8 @@ export function findSession(yeHome: string, folder: string, since: number): stri
  * What a stopped run used, from its transcript: Ye's summary (with the usage) never comes
  * when it's killed, and `model.usage` isn't in its stream. Counts the model calls since `since` (ms).
  */
-export function sessionUsage(yeHome: string, sessionId: string, since: number): Pick<YeOutcome, "turns" | "inputTokens" | "outputTokens"> {
-    const used = { turns: 0, inputTokens: 0, outputTokens: 0 };
+export function sessionUsage(yeHome: string, sessionId: string, since: number): Pick<YeOutcome, "turns" | "inputTokens" | "outputTokens" | "cacheReadTokens"> {
+    const used = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
     const projects = join(yeHome, "projects");
     const file = (existsSync(projects) ? readdirSync(projects) : []).map((d) => join(projects, d, "sessions", `${sessionId}.jsonl`)).find((f) => existsSync(f));
     if (!file) return used;
@@ -149,6 +153,7 @@ export function sessionUsage(yeHome: string, sessionId: string, since: number): 
             used.turns++;
             used.inputTokens += (u.inputTokens ?? 0) + (u.cacheReadTokens ?? 0) + (u.cacheCreationTokens ?? 0);
             used.outputTokens += u.outputTokens ?? 0;
+            used.cacheReadTokens += u.cacheReadTokens ?? 0;
         } catch {
             // A line cut off as Ye was stopped
         }
@@ -204,7 +209,7 @@ export function yeRunner(home: string): YeRunner {
         if (!summary) return failure(`Ye ended without a summary: ${(err || out).trim().slice(-500) || "no output"}`);
         // A resumed session's summary counts the tokens of the whole session, earlier runs included: only this run's count
         if (!job.resume) return summary;
-        const { inputTokens, outputTokens } = sessionUsage(yeHome, job.resume, started);
-        return { ...summary, inputTokens, outputTokens };
+        const { inputTokens, outputTokens, cacheReadTokens } = sessionUsage(yeHome, job.resume, started);
+        return { ...summary, inputTokens, outputTokens, cacheReadTokens };
     };
 }

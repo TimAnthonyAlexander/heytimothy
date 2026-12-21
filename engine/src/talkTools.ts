@@ -13,6 +13,7 @@ import type { SettingValue } from "./config/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import type { NewProposal, Project, Proposal, ProposalStatus, Store } from "./store.ts";
 import type { Summaries } from "./summaries.ts";
+import { usageReport, type UsageView } from "./usage.ts";
 import { NEEDS, type Need, type WorkService } from "./work.ts";
 
 export interface TalkDeps {
@@ -194,13 +195,21 @@ export async function habitsFor(deps: TalkDeps, at: Date): Promise<string> {
     });
 }
 
+/** The windows that matter and the limits, compactly; null windows are unknown */
+const planUse = (u: UsageView & { readonly limits: { readonly fiveHour: number; readonly week: number } }) => ({
+    fiveHour: u.fiveHour,
+    week: u.week,
+    seat: u.seat,
+    limits: { fiveHourPercent: u.limits.fiveHour, weekPercent: u.limits.week },
+});
+
 const PROJECT_ID = { type: "integer", description: "The project's id (list_projects)" };
 const IDEA_ID = { type: "integer", description: "The idea's id (list_ideas)" };
 
 export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
     read(
         "get_now",
-        "What you're doing now and what waits: the running build or dream and its latest steps, what you came back with lately (the ideas and builds the Now page shows), the queue of Go'd ideas (and why one can't start), parked and failed builds, failed dreams, when you work next on your own, the pause, the next freeze, old uncommitted changes you ask the user about, and changes set aside.",
+        "What you're doing now and what waits: the running build or dream and its latest steps, what you came back with lately (the ideas and builds the Now page shows), the queue of Go'd ideas (and why one can't start), parked and failed builds, failed dreams, when you work next on your own, the pause, the next freeze, old uncommitted changes you ask the user about, changes set aside, and the user's Claude plan (plan: the 5-hour and weekly window used and when each resets, null when unknown, and the limits you hold to; get_usage has more).",
         {},
         async (_, { deps, at }) => {
             const n = await deps.work.now(at);
@@ -222,6 +231,20 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
                 },
                 oldChanges: n.oldChanges.map((q) => ({ projectId: q.projectId, project: q.project, since: q.since })),
                 setAside: n.stashes.map((s) => ({ stashId: s.id, project: s.project, repo: s.repo, files: s.files.slice(0, 5).map((f) => f.path), fileCount: s.files.length, state: s.state, error: s.error })),
+                plan: n.usage && planUse(n.usage),
+            });
+        },
+    ),
+    read(
+        "get_usage",
+        "The user's Claude plan as dario reads it: how much of the 5-hour and the weekly window is used and when each resets, per seat (dario may pool several accounts and routes itself) and for the seat with the most room; null means unknown (no recent reading). Also the limits you hold to when starting on your own (above them you wait; what the user starts isn't held back), and today's tokens per project: yours on your own (weighted: prompt-cache reads count a tenth), the user's (Change, notes), and the project's daily budget for your own work (null: none). Use it for \"how much do I have left?\".",
+        {},
+        async (_, { deps, at }) => {
+            const r = await usageReport(deps.store, deps.config, deps.work.usage, at);
+            return json({
+                ...planUse(r),
+                seats: r.seats.map((s) => ({ alias: s.alias, lead: s.lead, stale: s.stale, limitReached: s.limitReached, fiveHour: s.fiveHour, week: s.week })),
+                today: r.today.filter((t) => t.auto + t.yours > 0 || t.budget !== null),
             });
         },
     ),

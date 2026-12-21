@@ -193,6 +193,11 @@ const MIGRATIONS: readonly string[] = [
         owner_notes TEXT NOT NULL DEFAULT '',
         notes_at TEXT
     )`,
+    // Which project a model call was for, and whether Timothy did it on his own: the daily
+    // token budget per project counts these
+    `ALTER TABLE llm_call ADD COLUMN project_id INTEGER;
+    ALTER TABLE llm_call ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX llm_call_at ON llm_call (at);`,
 ];
 
 export type ProposalKind = "fix" | "feature" | "business";
@@ -478,6 +483,19 @@ export interface LlmCallRecord {
     readonly cacheWriteTokens: number;
     readonly durationMs: number;
     readonly ok: boolean;
+    // The project it was for, if any; `auto`: part of work Timothy started on his own
+    readonly projectId?: number | null;
+    readonly auto?: boolean;
+}
+
+/** Tokens used for a project since a time, his own and yours apart */
+export interface ProjectTokens {
+    readonly projectId: number;
+    readonly auto: boolean;
+    readonly input: number;
+    readonly output: number;
+    readonly cacheRead: number;
+    readonly cacheWrite: number;
 }
 
 export class Store {
@@ -504,10 +522,12 @@ export class Store {
     recordLlmCall(call: LlmCallRecord): void {
         this.db
             .query(
-                `INSERT INTO llm_call (at, purpose, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, duration_ms, ok)
-                 VALUES ($at, $purpose, $model, $input, $output, $cacheRead, $cacheWrite, $duration, $ok)`,
+                `INSERT INTO llm_call (at, purpose, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, duration_ms, ok, project_id, auto)
+                 VALUES ($at, $purpose, $model, $input, $output, $cacheRead, $cacheWrite, $duration, $ok, $projectId, $auto)`,
             )
             .run({
+                projectId: call.projectId ?? null,
+                auto: call.auto ? 1 : 0,
                 at: new Date().toISOString(),
                 purpose: call.purpose,
                 model: call.model,
@@ -878,6 +898,17 @@ export class Store {
         const q = (table: string) =>
             (this.db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE auto = 1 AND started_at >= $since AND started_at < $until`).get({ since, until }) as { n: number }).n;
         return q("build") + q("dream_run");
+    }
+
+    /** Tokens of model calls made for a project since `since` (ISO), per project and his own or yours */
+    tokensSince(since: string): ProjectTokens[] {
+        const rows = this.db
+            .query(
+                `SELECT project_id, auto, SUM(input_tokens) AS input, SUM(output_tokens) AS output, SUM(cache_read_tokens) AS cache_read, SUM(cache_write_tokens) AS cache_write
+                 FROM llm_call WHERE at >= $since AND project_id IS NOT NULL GROUP BY project_id, auto`,
+            )
+            .all({ since }) as Record<string, number>[];
+        return rows.map((r) => ({ projectId: r.project_id!, auto: r.auto === 1, input: r.input!, output: r.output!, cacheRead: r.cache_read!, cacheWrite: r.cache_write! }));
     }
 
     /** The conversation Talk shows: the newest one, started if there's none */

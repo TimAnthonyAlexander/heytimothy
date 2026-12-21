@@ -189,6 +189,16 @@ export function whenLine(next: Now['next'], at = new Date()): ReactNode {
         : `Done for today (${next.done} of ${next.cap})`
     case 'battery':
       return 'Waiting for power'
+    case 'window':
+      return next.resetAt ? `Waiting for your 5-hour window to reset ${resetSaid(next.resetAt, at)}` : 'Waiting for your 5-hour window to reset'
+    case 'week':
+      return next.resetAt ? `Your week is nearly used up; I'll wait until ${untilSaid(next.resetAt, at)}` : "Your week is nearly used up; I'll wait for it to reset"
+    case 'budget': {
+      const used = `${names(next.projects)} used ${next.projects.length === 1 ? 'its' : 'their'} tokens for today`
+      if (!next.at) return used
+      const { phrase } = when(next.at, at)
+      return `${used}; I'll go on ${phrase.replace(/ at 12:00\s?AM$/, '')}`
+    }
     case 'waiting':
       if (!next.changes) return `I'll start once you leave ${names(next.projects)}`
       return next.projects.length === 1 ? `${next.projects[0]} has your changes in it` : 'Everything has your changes in it'
@@ -197,6 +207,64 @@ export function whenLine(next: Now['next'], at = new Date()): ReactNode {
     case 'soon':
       return "I'll start in a minute"
   }
+}
+
+const shortTime = (d: Date) => d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+
+/** When a window resets, after "resets": "at 4:00 PM", "tomorrow at 9:00 AM", "Friday", "on December 28" */
+export function resetSaid(iso: string, at = new Date()): string {
+  const { phrase } = when(iso, at)
+  if (phrase.startsWith('today ') || phrase.startsWith('tomorrow ')) return phrase.replace(/^today /, '')
+  const d = new Date(iso)
+  const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime()) / DAY)
+  return days > 1 && days < 7 ? d.toLocaleDateString(undefined, { weekday: 'long' }) : `on ${d.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}`
+}
+
+/** After "until": "4:00 PM", "tomorrow", "Friday", "December 28" */
+export function untilSaid(iso: string, at = new Date()): string {
+  const said = resetSaid(iso, at)
+  if (said.startsWith('at ')) return shortTime(new Date(iso))
+  if (said.startsWith('tomorrow')) return 'tomorrow'
+  return said.replace(/^on /, '')
+}
+
+// How close to a limit a window must be before the Now page mentions it (percentage points)
+const NEAR_FIVE_HOUR = 20
+const NEAR_WEEK = 15
+
+/**
+ * Your plan, in a quiet line under the when line, only when it matters: a window close to the
+ * limit he holds to. Not when the when line already says he's waiting for it, nor when unknown.
+ */
+export function usageLine(usage: Now['usage'], next: Now['next'], at = new Date()): string | null {
+  if (!usage) return null
+  const parts: string[] = []
+  const five = usage.fiveHour
+  if (five && next.kind !== 'window' && next.kind !== 'week' && five.usedPercent >= usage.limits.fiveHour - NEAR_FIVE_HOUR) {
+    parts.push(`5-hour window ${Math.round(five.usedPercent)}% used${five.resetAt ? `, resets ${resetSaid(five.resetAt, at)}` : ''}`)
+  }
+  const week = usage.week
+  if (week && next.kind !== 'week' && week.usedPercent >= usage.limits.week - NEAR_WEEK) {
+    parts.push(`This week ${Math.round(week.usedPercent)}% used${week.resetAt ? `, resets ${resetSaid(week.resetAt, at)}` : ''}`)
+  }
+  return parts.length ? parts.join(' · ') : null
+}
+
+/** Tokens as people read them: "820", "45K", "1.2M" */
+export function tokensSaid(n: number): string {
+  if (n < 1000) return String(n)
+  if (n < 1_000_000) return `${Math.round(n / 1000)}K`
+  return `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0).replace(/\.0$/, '')}M`
+}
+
+/** One seat in Settings: "28% of the 5-hour window, resets at 4:00 PM · 37% of the week, resets Friday" */
+export function seatLine(s: NonNullable<Now['usage']>['seats'][number], at = new Date()): string {
+  if (s.stale) return 'No recent reading'
+  const w = (label: string, x: { usedPercent: number; resetAt: string | null } | null) =>
+    x && `${Math.round(x.usedPercent)}% of the ${label}${x.resetAt ? `, resets ${resetSaid(x.resetAt, at)}` : ''}`
+  const parts = [w('5-hour window', s.fiveHour), w('week', s.week)].filter((p): p is string => !!p)
+  if (s.limitReached) parts.push('at its limit')
+  return parts.join(' · ') || 'No windows reported'
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

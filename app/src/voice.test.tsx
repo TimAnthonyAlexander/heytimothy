@@ -1,6 +1,52 @@
 import { describe, expect, test } from 'bun:test'
 import type { Now, Schedule } from './engine'
-import { hourSaid, speak, weekLines, weekRows } from './voice'
+import { hourSaid, resetSaid, speak, tokensSaid, untilSaid, usageLine, weekLines, weekRows, whenLine } from './voice'
+
+describe('your plan', () => {
+  // Monday 21 December 2026, noon
+  const at = new Date(2026, 11, 21, 12, 0, 0, 0)
+  const t = (day: number, hour: number) => new Date(2026, 11, day, hour, 0, 0, 0).toISOString()
+  const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+
+  test('the when line: waiting for the 5-hour window, the week, a budget', () => {
+    expect(whenLine({ kind: 'window', used: 80, resetAt: t(21, 16) }, at)).toBe(`Waiting for your 5-hour window to reset at ${time(t(21, 16))}`)
+    expect(whenLine({ kind: 'window', used: 80, resetAt: null }, at)).toBe('Waiting for your 5-hour window to reset')
+    expect(whenLine({ kind: 'week', used: 90, resetAt: t(25, 9) }, at)).toBe("Your week is nearly used up; I'll wait until Friday")
+    expect(whenLine({ kind: 'week', used: 90, resetAt: t(22, 9) }, at)).toBe("Your week is nearly used up; I'll wait until tomorrow")
+    expect(whenLine({ kind: 'budget', projects: ['Lairner'], at: t(22, 0) }, at)).toBe("Lairner used its tokens for today; I'll go on tomorrow")
+    expect(whenLine({ kind: 'budget', projects: ['Lairner', 'Ollie'], at: t(22, 9) }, at)).toBe(`Lairner and Ollie used their tokens for today; I'll go on tomorrow at ${time(t(22, 9))}`)
+  })
+
+  test('when a window resets, as said', () => {
+    expect(resetSaid(t(21, 16), at)).toBe(`at ${time(t(21, 16))}`)
+    expect(resetSaid(t(22, 9), at)).toBe(`tomorrow at ${time(t(22, 9))}`)
+    expect(resetSaid(t(25, 9), at)).toBe('Friday')
+    expect(untilSaid(t(21, 16), at)).toBe(time(t(21, 16)))
+  })
+
+  const usage = (five: number | null, week: number | null): Now['usage'] => ({
+    fiveHour: five === null ? null : { usedPercent: five, resetAt: t(21, 16) },
+    week: week === null ? null : { usedPercent: week, resetAt: t(25, 9) },
+    seat: 'work',
+    seats: [],
+    readAt: at.toISOString(),
+    limits: { fiveHour: 70, week: 85 },
+  })
+
+  test('a quiet line under the when line only when a window is close to its limit', () => {
+    expect(usageLine(usage(72, 30), { kind: 'soon' }, at)).toBe(`5-hour window 72% used, resets at ${time(t(21, 16))}`)
+    expect(usageLine(usage(20, 30), { kind: 'soon' }, at)).toBeNull()
+    expect(usageLine(usage(60, 80), { kind: 'manual' }, at)).toBe(`5-hour window 60% used, resets at ${time(t(21, 16))} · This week 80% used, resets Friday`)
+    // The when line says it already; unknown says nothing
+    expect(usageLine(usage(80, 30), { kind: 'window', used: 80, resetAt: null }, at)).toBeNull()
+    expect(usageLine(usage(null, null), { kind: 'soon' }, at)).toBeNull()
+    expect(usageLine(null, { kind: 'soon' }, at)).toBeNull()
+  })
+
+  test('tokens as people read them', () => {
+    expect([tokensSaid(820), tokensSaid(45_300), tokensSaid(1_234_567), tokensSaid(12_000_000)]).toEqual(['820', '45K', '1.2M', '12M'])
+  })
+})
 
 const idle = (over: Partial<Now>): Now => ({
   doing: { kind: 'idle' },
@@ -20,6 +66,7 @@ const idle = (over: Partial<Now>): Now => ({
   oldChanges: [],
   stashes: [],
   intro: false,
+  usage: null,
   ...over,
 })
 

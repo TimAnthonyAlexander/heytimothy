@@ -240,12 +240,15 @@ export class BuildService {
             this.store.recordLlmCall({
                 purpose,
                 model,
-                inputTokens: out.inputTokens,
+                // Cache reads apart, so the daily budget can weigh them lightly
+                inputTokens: out.inputTokens - (out.cacheReadTokens ?? 0),
                 outputTokens: out.outputTokens,
-                cacheReadTokens: 0,
+                cacheReadTokens: out.cacheReadTokens ?? 0,
                 cacheWriteTokens: 0,
                 durationMs: Math.round(performance.now() - since),
                 ok: out.ok,
+                projectId: project.id,
+                auto: !!opts.auto,
             });
 
         this.current = ye(prompt, settings.build.maxMinutes * 60_000, parked?.yeSession ?? undefined, run.abort.signal)

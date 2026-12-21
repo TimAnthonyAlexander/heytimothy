@@ -49,6 +49,7 @@ export async function rework(
         baseUrl: settings.dario.baseUrl,
         store: deps.store,
         signal: deps.signal,
+        projectId: project.id,
     });
     if (!out.result) return { error: out.error ?? "No reworked proposal came back." };
     return { proposal: deps.store.reviseProposal(proposal.id, out.result)! };

@@ -169,10 +169,32 @@ export type Next =
   // The daytime limit; `until` null: not within a week
   | { kind: 'capped'; done: number; cap: number; until: string | null }
   | { kind: 'battery'; percent: number }
+  // Your 5-hour window, or your week, is above the limit he holds to; `resetAt` null: dario doesn't say
+  | { kind: 'window'; used: number; resetAt: string | null }
+  | { kind: 'week'; used: number; resetAt: string | null }
   // `changes`: all of them hold your uncommitted changes
   | { kind: 'waiting'; projects: string[]; changes: boolean }
+  // What's left to do is in projects whose daily budget is used up; `at`: when he goes on
+  | { kind: 'budget'; projects: string[]; at: string | null }
   | { kind: 'nothing' }
   | { kind: 'soon' }
+
+// One window of your plan; null where unknown
+export type WindowUse = { usedPercent: number; resetAt: string | null }
+
+export type UsageView = {
+  fiveHour: WindowUse | null
+  week: WindowUse | null
+  // The seat both come from: the one with the most room
+  seat: string | null
+  seats: { alias: string; lead: boolean; stale: boolean; limitReached: boolean; fiveHour: WindowUse | null; week: WindowUse | null; readingAgeMs: number | null }[]
+  readAt: string | null
+  // The limits he holds to now (the 5-hour one by day or night)
+  limits: { fiveHour: number; week: number }
+}
+
+// Today's tokens per project, weighted as the budget counts them; `budget` null: none
+export type UsageReport = UsageView & { today: { projectId: number; project: string; auto: number; yours: number; budget: number | null; over: boolean }[] }
 
 export type Now = {
   doing:
@@ -219,6 +241,8 @@ export type Now = {
   }[]
   // The when line offers the intro to working on his own: never set up, not put off lately
   intro: boolean
+  // Your plan's windows as dario last read them
+  usage: UsageView | null
 }
 
 export type SettingValue = string | number | boolean
@@ -260,6 +284,7 @@ export const engine = {
   deleteProject: (id: number) => request<{ deleted: boolean }>(`/projects/${id}`, { method: 'DELETE' }),
   switchProject: (id: number, on: boolean) => request<{ project: Project; now: Now }>(`/projects/${id}/on`, { method: 'PUT', body: JSON.stringify({ on }) }),
   health: () => request<Health>('/health'),
+  usage: () => request<{ usage: UsageReport }>('/usage').then((r) => r.usage),
   conversation: () => request<{ conversation: Conversation }>('/talk').then((r) => r.conversation),
   talk: (message: string, page: Looking) =>
     request<{ conversation: Conversation }>('/talk', { method: 'POST', body: JSON.stringify({ message, page }) }).then((r) => r.conversation),

@@ -177,7 +177,7 @@ describe("builds", () => {
 describe("ye", () => {
     test("parses Ye's json summary", () => {
         const out = parseSummary(`noise\n${JSON.stringify({ ok: true, result: "done", sessionId: "abc", turns: 4, usage: { inputTokens: 10, cachedTokens: 90, outputTokens: 5, costUsd: 0 } })}\n`);
-        expect(out).toEqual({ ok: true, result: "done", sessionId: "abc", turns: 4, inputTokens: 100, outputTokens: 5 });
+        expect(out).toEqual({ ok: true, result: "done", sessionId: "abc", turns: 4, inputTokens: 100, outputTokens: 5, cacheReadTokens: 90 });
         expect(parseSummary("not json")).toBeNull();
     });
 

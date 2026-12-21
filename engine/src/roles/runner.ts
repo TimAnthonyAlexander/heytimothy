@@ -61,6 +61,9 @@ export interface RunDeps {
     readonly stallMs?: number;
     // Each tool the role calls, before it runs
     readonly onTool?: (name: string, input: Record<string, unknown>) => void;
+    // Recorded with each call: the project it's for, and whether Timothy started it on his own (the daily budget counts those)
+    readonly projectId?: number;
+    readonly auto?: boolean;
 }
 
 const REPAIR_TURNS = 2;
@@ -109,11 +112,11 @@ export async function runRole<Ctx, Result>(role: Role<Ctx, Result>, prompt: stri
                 stallMs: deps.stallMs,
             });
         } catch (e) {
-            deps.store.recordLlmCall({ purpose, model: role.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, durationMs: Math.round(performance.now() - started), ok: false });
+            deps.store.recordLlmCall({ purpose, model: role.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, durationMs: Math.round(performance.now() - started), ok: false, projectId: deps.projectId, auto: deps.auto });
             return done(turn, { result: null, error: (e as Error).message });
         }
         usage = addUsage(usage, reply.usage);
-        deps.store.recordLlmCall({ purpose, model: reply.model, ...reply.usage, durationMs: Math.round(performance.now() - started), ok: true });
+        deps.store.recordLlmCall({ purpose, model: reply.model, ...reply.usage, durationMs: Math.round(performance.now() - started), ok: true, projectId: deps.projectId, auto: deps.auto });
 
         // An empty reply (everything in it was cut off) adds nothing worth sending back.
         if (reply.content.length > 0) messages.push({ role: "assistant", content: reply.content });

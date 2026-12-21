@@ -11,6 +11,7 @@ import { handle } from "./server.ts";
 import { SettingsService } from "./settings.ts";
 import { Store } from "./store.ts";
 import { Summaries } from "./summaries.ts";
+import { overBudget, UsageService } from "./usage.ts";
 import { WorkService } from "./work.ts";
 
 // The Tauri app reads this line from stdout to learn where to reach the engine.
@@ -26,8 +27,10 @@ const ye = yeRunner(home);
 const aside = new Aside(store, config, ye);
 const builds = new BuildService(store, config, ye, aside);
 const work = new WorkService(store, config, freeze, builds, keepAwake, aside);
-const scheduler = new Scheduler(store, config, work, { battery: readBattery, signs: new Signs(store) }, aside);
-const summaries = new Summaries(store, config, (at) => work.paused(at));
+const usage = new UsageService(config);
+work.usage = usage;
+const scheduler = new Scheduler(store, config, work, { battery: readBattery, signs: new Signs(store), usage }, aside);
+const summaries = new Summaries(store, config, (at, projectId) => work.paused(at) || overBudget(store, config, projectId, at));
 // Opens the freeze when it's due and closes one whose time ran out; then Timothy may start on
 // his own; a project without a summary, or whose central files changed, gets one
 const tick = (): void => {

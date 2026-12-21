@@ -37,6 +37,8 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
         baseUrl: settings.dario.baseUrl,
         store: deps.store,
         signal: abort.signal,
+        projectId,
+        auto,
         onTool: (name, input) => pushStep(trail, stepFor(name, input, roots)),
     })
         .then((out) =>

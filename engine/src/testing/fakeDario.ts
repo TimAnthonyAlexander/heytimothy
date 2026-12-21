@@ -55,6 +55,9 @@ export class FakeDario {
     readonly server: ReturnType<typeof Bun.serve>;
     script: FakeStep[] = [];
     requests: FakeRequest[] = [];
+    // What GET /usage answers; null: 404, like a dario older than the endpoint
+    usage: unknown = null;
+    usageReads = 0;
 
     constructor() {
         this.server = Bun.serve({
@@ -62,6 +65,10 @@ export class FakeDario {
             idleTimeout: 0,
             fetch: async (req) => {
                 if (new URL(req.url).pathname === "/health") return Response.json({ status: "ok", version: "6.30.5" });
+                if (new URL(req.url).pathname === "/usage") {
+                    this.usageReads++;
+                    return this.usage === null ? Response.json({ error: "not_found" }, { status: 404 }) : Response.json(this.usage);
+                }
                 const body = (await req.json()) as FakeRequest;
                 this.requests.push(body);
                 const step = this.script.shift() ?? { reply: [{ type: "text", text: "out of script" }] };
