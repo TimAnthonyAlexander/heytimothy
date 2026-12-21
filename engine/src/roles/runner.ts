@@ -32,6 +32,8 @@ export interface Role<Ctx, Result> extends RoleModel {
     readonly maxTokens: number;
     readonly tools: readonly Tool<Ctx>[];
     readonly mayWrite?: boolean;
+    // What its llm_call rows say; `role:<id>` when not given
+    readonly purpose?: string;
     // The tool the role ends its run with; its input, once parsed, is the run's result.
     readonly finish: {
         readonly name: string;
@@ -84,6 +86,7 @@ export async function runRole<Ctx, Result>(role: Role<Ctx, Result>, prompt: stri
     const byName = new Map(allowed.map((t) => [t.name, t]));
     const messages: ChatMessage[] = [{ role: "user", content: [{ type: "text", text: prompt }] }];
     let usage: DarioUsage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };
+    const purpose = role.purpose ?? `role:${role.id}`;
     const done = (turns: number, extra: { result: Result | null; error?: string }): RoleRun<Result> => ({ ...extra, turns, usage, transcript: messages });
 
     // A run that did its work and only handed it in wrong at the end gets a turn or two to fix it
@@ -106,11 +109,11 @@ export async function runRole<Ctx, Result>(role: Role<Ctx, Result>, prompt: stri
                 stallMs: deps.stallMs,
             });
         } catch (e) {
-            deps.store.recordLlmCall({ purpose: `role:${role.id}`, model: role.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, durationMs: Math.round(performance.now() - started), ok: false });
+            deps.store.recordLlmCall({ purpose, model: role.model, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, durationMs: Math.round(performance.now() - started), ok: false });
             return done(turn, { result: null, error: (e as Error).message });
         }
         usage = addUsage(usage, reply.usage);
-        deps.store.recordLlmCall({ purpose: `role:${role.id}`, model: reply.model, ...reply.usage, durationMs: Math.round(performance.now() - started), ok: true });
+        deps.store.recordLlmCall({ purpose, model: reply.model, ...reply.usage, durationMs: Math.round(performance.now() - started), ok: true });
 
         // An empty reply (everything in it was cut off) adds nothing worth sending back.
         if (reply.content.length > 0) messages.push({ role: "assistant", content: reply.content });

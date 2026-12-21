@@ -32,7 +32,7 @@ export interface Settings {
     readonly widget: { readonly enabled: boolean };
     readonly dream: { readonly direction: string };
     readonly dario: { readonly baseUrl: string };
-    readonly models: { readonly talk: ModelChoice; readonly dreamer: ModelChoice; readonly implementor: ModelChoice; readonly chores: ModelChoice };
+    readonly models: { readonly talk: ModelChoice; readonly dreamer: ModelChoice; readonly summary: ModelChoice; readonly implementor: ModelChoice; readonly chores: ModelChoice };
     readonly build: { readonly branchName: string; readonly instructions: string; readonly quietMinutes: number; readonly maxMinutes: number };
     readonly freeze: {
         readonly weekday: string;
@@ -124,6 +124,8 @@ export class SettingsService {
     effective(projectId?: number): Settings {
         const flat: Flat = {};
         for (const def of SETTINGS) flat[def.path] = this.resolve(def, projectId).value;
+        // Empty means "the same as": code gets the other setting's value
+        for (const def of SETTINGS) if (def.follows && flat[def.path] === "") flat[def.path] = flat[def.follows]!;
         return nest(flat) as unknown as Settings;
     }
 

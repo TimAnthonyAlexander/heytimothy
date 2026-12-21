@@ -4,6 +4,7 @@ import { keyframes } from '@emotion/react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { engine, type Build, type ProjectPage as Page, type Proposal } from './engine'
 import { IdeaRow } from './IdeaRow'
+import { ProjectAbout } from './ProjectAbout'
 import { setNow, useNow } from './now'
 import { switchProject, useProjects } from './projects'
 import { useOnChange } from './talkContext'
@@ -97,6 +98,14 @@ export function ProjectPage() {
       void load()
     }
   }, [here, load])
+
+  // While he writes what the project is, look again now and then
+  const writing = page?.summary.writing ?? false
+  useEffect(() => {
+    if (!writing) return
+    const timer = window.setInterval(load, 4000)
+    return () => window.clearInterval(timer)
+  }, [writing, load])
 
   const loaded = page !== null && !!now
   useEffect(() => {
@@ -262,6 +271,15 @@ export function ProjectPage() {
           )}
         </Box>
       )}
+
+      <ProjectAbout
+        projectId={id}
+        name={project.name}
+        about={page.summary}
+        off={off}
+        canRead={canRead}
+        onSaved={(summary) => setPage((p) => (p ? { ...p, summary } : p))}
+      />
 
       <Typography variant="body2" color="textSecondary" sx={{ mt: 8, lineHeight: 1.7 }}>
         {project.codeFolders.length ? `Code in ${project.codeFolders.map(shortPath).join(', ')}` : 'No code folder'}

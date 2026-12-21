@@ -6,6 +6,7 @@ import { engine, type Conversation, type Looking, type TalkAction, type TalkMess
 import { refreshNow } from './now'
 import { reloadProjects } from './projects'
 import { announceChange, takeIntro, useIntroAsked, viewedIdea } from './talkContext'
+import { Markdown } from './ui/Markdown'
 import { Presence } from './ui/Presence'
 import { WeekView } from './WeekView'
 
@@ -108,7 +109,11 @@ function Message({ m, first, onUndo, undoing, onAnswer, answering }: { m: TalkMe
           I couldn't answer: {m.error}
         </Typography>
       ) : (
-        m.text && <Typography sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.5 }}>{m.text}</Typography>
+        m.text && (
+          <Box sx={{ typography: 'body1' }}>
+            <Markdown text={m.text} />
+          </Box>
+        )
       )}
       {m.actions.length > 0 && (
         <Box component="ul" aria-label="What Timothy did" sx={{ listStyle: 'none', m: 0, mt: m.text || m.error ? 0.75 : 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>

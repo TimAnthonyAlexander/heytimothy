@@ -179,6 +179,20 @@ const MIGRATIONS: readonly string[] = [
     // him to open with), and a week he proposes, shown under his reply
     `ALTER TABLE talk_message ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE talk_message ADD COLUMN schedule TEXT;`,
+    // What a project is: a summary the summarizer wrote from its central files (with a hash of
+    // what it read, and the owner's notes it was written with), and the owner's own notes,
+    // which rewrites never touch
+    `CREATE TABLE project_summary (
+        project_id INTEGER PRIMARY KEY REFERENCES project(id) ON DELETE CASCADE,
+        summary TEXT,
+        gist TEXT,
+        written_at TEXT,
+        files_hash TEXT,
+        written_with_notes TEXT,
+        model TEXT,
+        owner_notes TEXT NOT NULL DEFAULT '',
+        notes_at TEXT
+    )`,
 ];
 
 export type ProposalKind = "fix" | "feature" | "business";
@@ -437,6 +451,23 @@ const toTalkAction = (r: Record<string, unknown>): TalkAction => ({
     undo: r.undo ? JSON.parse(r.undo as string) : null,
     undoneAt: (r.undone_at as string | null) ?? null,
 });
+
+/** What a project is, as the summarizer wrote it, and the owner's own notes next to it */
+export interface ProjectSummary {
+    readonly projectId: number;
+    readonly summary: string | null;
+    // One sentence, for lists
+    readonly gist: string | null;
+    readonly writtenAt: string | null;
+    // A hash of the central files the summary was written from
+    readonly filesHash: string | null;
+    // The owner's notes as they were when it was written
+    readonly writtenWithNotes: string | null;
+    readonly model: string | null;
+    // The owner's words: ground truth, never rewritten
+    readonly ownerNotes: string;
+    readonly notesAt: string | null;
+}
 
 export interface LlmCallRecord {
     readonly purpose: string;
@@ -927,6 +958,44 @@ export class Store {
 
     markTalkActionUndone(id: number): void {
         this.db.query("UPDATE talk_action SET undone_at = $at WHERE id = $id").run({ id, at: now() });
+    }
+
+    projectSummary(projectId: number): ProjectSummary | null {
+        const r = this.db.query("SELECT * FROM project_summary WHERE project_id = $projectId").get({ projectId }) as Record<string, unknown> | null;
+        if (!r) return null;
+        return {
+            projectId,
+            summary: (r.summary as string | null) ?? null,
+            gist: (r.gist as string | null) ?? null,
+            writtenAt: (r.written_at as string | null) ?? null,
+            filesHash: (r.files_hash as string | null) ?? null,
+            writtenWithNotes: (r.written_with_notes as string | null) ?? null,
+            model: (r.model as string | null) ?? null,
+            ownerNotes: r.owner_notes as string,
+            notesAt: (r.notes_at as string | null) ?? null,
+        };
+    }
+
+    /** A new summary; the owner's notes stay as they are */
+    saveSummary(projectId: number, s: { summary: string; gist: string; filesHash: string; writtenWithNotes: string; model: string }, at = now()): void {
+        this.db
+            .query(
+                `INSERT INTO project_summary (project_id, summary, gist, written_at, files_hash, written_with_notes, model)
+                 VALUES ($projectId, $summary, $gist, $at, $hash, $notes, $model)
+                 ON CONFLICT (project_id) DO UPDATE SET summary = excluded.summary, gist = excluded.gist, written_at = excluded.written_at,
+                 files_hash = excluded.files_hash, written_with_notes = excluded.written_with_notes, model = excluded.model`,
+            )
+            .run({ projectId, summary: s.summary, gist: s.gist, at, hash: s.filesHash, notes: s.writtenWithNotes, model: s.model });
+    }
+
+    /** The owner's notes; the summary stays as it is */
+    setOwnerNotes(projectId: number, notes: string): void {
+        this.db
+            .query(
+                `INSERT INTO project_summary (project_id, owner_notes, notes_at) VALUES ($projectId, $notes, $at)
+                 ON CONFLICT (project_id) DO UPDATE SET owner_notes = excluded.owner_notes, notes_at = excluded.notes_at`,
+            )
+            .run({ projectId, notes, at: now() });
     }
 
     llmCallCount(): number {

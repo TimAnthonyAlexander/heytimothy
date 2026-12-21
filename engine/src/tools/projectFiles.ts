@@ -11,8 +11,8 @@ export interface ProjectScope {
     readonly docFolders: readonly string[];
 }
 
-const SKIPPED_DIRS = new Set([".git", "node_modules", "vendor", "dist", "build", "target", ".next", ".cache", "coverage", "Pods", "DerivedData", ".venv", "__pycache__"]);
-const SECRET_NAME = /^(\.env(\..*)?|.*\.(pem|key|p12|p8|keystore|jks)|id_(rsa|ed25519|ecdsa).*|credentials(\.json)?|\.npmrc|\.netrc)$/i;
+export const SKIPPED_DIRS = new Set([".git", "node_modules", "vendor", "dist", "build", "target", ".next", ".cache", "coverage", "Pods", "DerivedData", ".venv", "__pycache__"]);
+export const SECRET_NAME = /^(\.env(\..*)?|.*\.(pem|key|p12|p8|keystore|jks)|id_(rsa|ed25519|ecdsa).*|credentials(\.json)?|\.npmrc|\.netrc)$/i;
 
 const MAX_LIST = 300;
 const MAX_LINES = 400;

@@ -8,11 +8,12 @@ import { rework as reworkProposal } from "./roles/reviser.ts";
 import { FreezeError, type Decision, type FreezeService } from "./freeze.ts";
 import { SettingsError, type SettingsService } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
+import type { Summaries } from "./summaries.ts";
 import { introLater } from "./intro.ts";
 import { answerSchedule, conversation, startIntro, talk as talkTo, TalkError, undoAction, type Looking } from "./talk.ts";
 import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
-export const ENGINE_VERSION = "0.6.0";
+export const ENGINE_VERSION = "0.7.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server.
 const ALLOWED_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "http://localhost:1420", "http://127.0.0.1:1420"]);
@@ -24,6 +25,7 @@ export interface EngineDeps {
     readonly builds: BuildService;
     readonly work: WorkService;
     readonly aside: Aside;
+    readonly summaries: Summaries;
     readonly token: string;
 }
 
@@ -230,7 +232,7 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
         if (m === "POST") return json(req, 201, { project: deps.store.createProject(await parseProject(await readBody(req))) });
     }
 
-    const pm = pathname.match(/^\/projects\/(\d+)(?:\/(dreams|settings|changes|on))?$/);
+    const pm = pathname.match(/^\/projects\/(\d+)(?:\/(dreams|settings|changes|on|notes))?$/);
     if (!pm) return json(req, 404, { error: "not_found" });
     const id = Number(pm[1]);
     const project = deps.store.getProject(id);
@@ -238,7 +240,18 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
 
     switch (`${m} ${pm[2] ?? ""}`) {
         case "GET ":
-            return json(req, 200, { project, proposals: deps.store.proposals(id), dreams: deps.store.dreamRuns(id), builds: deps.store.builds(id) });
+            // Looking at a project is when its summary is checked (at most every few minutes; a
+            // few small reads, and a summary due is queued, not waited for)
+            await deps.summaries.check(id);
+            return json(req, 200, { project, proposals: deps.store.proposals(id), dreams: deps.store.dreamRuns(id), builds: deps.store.builds(id), summary: deps.summaries.view(id) });
+        case "PUT notes": {
+            // Your correction: kept apart from the summary, which is written again with it
+            const { notes } = await readBody(req);
+            if (typeof notes !== "string" || notes.length > 4000) throw new BadRequest("notes_invalid");
+            deps.store.setOwnerNotes(id, notes.trim());
+            await deps.summaries.check(id, { force: true });
+            return json(req, 200, { summary: deps.summaries.view(id) });
+        }
         case "PATCH ":
             return json(req, 200, { project: deps.store.updateProject(id, await parseProject({ ...project, ...(await readBody(req)) })) });
         case "DELETE ":

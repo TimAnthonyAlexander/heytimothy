@@ -148,7 +148,10 @@ export type Build = {
   model: string
 }
 
-export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: DreamRun[]; builds: Build[] }
+/** What the project is, as Timothy wrote it from its central files, and your own notes next to it */
+export type ProjectSummary = { summary: string | null; gist: string | null; writtenAt: string | null; ownerNotes: string; writing: boolean }
+
+export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: DreamRun[]; builds: Build[]; summary: ProjectSummary }
 
 export type WorkKind = 'work' | 'dream'
 
@@ -233,6 +236,8 @@ export type Setting = {
   origin: 'default' | 'central' | 'project'
   // What the project gets without its own value (project settings only)
   inherited?: SettingValue
+  // An empty value means the same as another setting, shown like this ("Same as the dreamer")
+  followsLabel?: string
 }
 
 const put = (path: string, value: SettingValue | null) => ({ method: 'PUT', body: JSON.stringify({ path, value }) })
@@ -267,6 +272,8 @@ export const engine = {
   projects: () => request<{ projects: Project[] }>('/projects').then((r) => r.projects),
   createProject: (input: NewProject) => request<{ project: Project }>('/projects', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.project),
   project: (id: number) => request<ProjectPage>(`/projects/${id}`),
+  setProjectNotes: (id: number, notes: string) =>
+    request<{ summary: ProjectSummary }>(`/projects/${id}/notes`, { method: 'PUT', body: JSON.stringify({ notes }) }).then((r) => r.summary),
   rework: (proposalId: number, feedback: string) =>
     request<{ proposal: Proposal }>(`/proposals/${proposalId}/rework`, { method: 'POST', body: JSON.stringify({ feedback }) }).then((r) => r.proposal),
   now: () => request<Now>('/now'),

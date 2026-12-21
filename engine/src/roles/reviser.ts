@@ -1,8 +1,9 @@
 import type { SettingsService } from "../settings.ts";
-import type { NewProposal, Project, Proposal, Store } from "../store.ts";
+import type { NewProposal, Project, ProjectSummary, Proposal, Store } from "../store.ts";
 import { projectReadTools, type ProjectScope } from "../tools/projectFiles.ts";
 import { parseProposal, PROPOSAL_SCHEMA } from "./dreamer.ts";
 import { runRole, type Role, type RoleModel } from "./runner.ts";
+import { aboutProject } from "./summarizer.ts";
 
 const SYSTEM = `You rework one proposal for Hey Timothy, a stakeholder in one person's software projects. The owner liked the idea but wants something changed, and told you what.
 
@@ -10,9 +11,10 @@ The owner's feedback wins over the proposal and over anything you'd prefer. Chan
 
 Then call submit_proposal once with the whole reworked proposal. Fix the labels too if the change affects them (kind, size).`;
 
-export const reviserPrompt = (project: Project, proposal: Proposal, feedback: string): string =>
+export const reviserPrompt = (project: Project, proposal: Proposal, feedback: string, summary?: ProjectSummary | null): string =>
     [
         `Project: ${project.name}`,
+        ...aboutProject(summary),
         project.codeFolders.length ? `Code folders:\n${project.codeFolders.join("\n")}` : "Code folders: none",
         project.docFolders.length ? `Document folders:\n${project.docFolders.join("\n")}` : "Document folders: none",
         `The proposal:\n${JSON.stringify({ title: proposal.title, what: proposal.what, why: proposal.why, kind: proposal.kind, size: proposal.size, urgent: proposal.urgent }, null, 2)}`,
@@ -43,7 +45,7 @@ export async function rework(
 ): Promise<{ proposal: Proposal } | { error: string }> {
     const project = deps.store.getProject(proposal.projectId)!;
     const settings = deps.config.effective(project.id);
-    const out = await runRole(reviserRole(settings.models.dreamer), reviserPrompt(project, proposal, feedback), project, {
+    const out = await runRole(reviserRole(settings.models.dreamer), reviserPrompt(project, proposal, feedback, deps.store.projectSummary(project.id)), project, {
         baseUrl: settings.dario.baseUrl,
         store: deps.store,
         signal: deps.signal,

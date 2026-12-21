@@ -12,6 +12,7 @@ import type { Tool } from "./roles/runner.ts";
 import type { SettingValue } from "./config/registry.ts";
 import type { SettingsService } from "./settings.ts";
 import type { NewProposal, Project, Proposal, ProposalStatus, Store } from "./store.ts";
+import type { Summaries } from "./summaries.ts";
 import { NEEDS, type Need, type WorkService } from "./work.ts";
 
 export interface TalkDeps {
@@ -20,6 +21,7 @@ export interface TalkDeps {
     readonly freeze: FreezeService;
     readonly work: WorkService;
     readonly aside: Aside;
+    readonly summaries: Summaries;
 }
 
 /** What reverses an action */
@@ -223,23 +225,58 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
             });
         },
     ),
-    read("list_projects", "Every project: id, name, whether it's on, how many folders, people, when you last dreamt or built there, its ideas by status, and its direction.", {}, async (_, { deps }) =>
-        json(
-            deps.store.listProjects().map((p) => {
-                const ideas = deps.store.proposals(p.id);
-                return {
-                    id: p.id,
-                    name: p.name,
-                    on: !p.off,
-                    codeFolders: p.codeFolders.length,
-                    docFolders: p.docFolders.length,
-                    people: p.people,
-                    lastWorkAt: lastWorkAt(deps.store, p.id),
-                    ideas: Object.fromEntries(STATUSES.map((s) => [s, ideas.filter((i) => i.status === s).length])),
-                    direction: deps.config.effective(p.id).dream.direction || null,
-                };
-            }),
-        ),
+    read(
+        "list_projects",
+        "Every project: id, name, what it is in a sentence (gist), the user's own notes about it (ownerNotes, shortened), whether it's on, how many folders, people, when you last dreamt or built there, its ideas by status, and its direction. get_project gives one in full.",
+        {},
+        async (_, { deps }) =>
+            json(
+                deps.store.listProjects().map((p) => {
+                    const ideas = deps.store.proposals(p.id);
+                    // Asking is when a summary is checked (at most every few minutes)
+                    void deps.summaries.check(p.id);
+                    const about = deps.summaries.view(p.id);
+                    return {
+                        id: p.id,
+                        name: p.name,
+                        gist: about.gist,
+                        ...(about.ownerNotes ? { ownerNotes: clip(about.ownerNotes, 300) } : {}),
+                        on: !p.off,
+                        codeFolders: p.codeFolders.length,
+                        docFolders: p.docFolders.length,
+                        people: p.people,
+                        lastWorkAt: lastWorkAt(deps.store, p.id),
+                        ideas: Object.fromEntries(STATUSES.map((s) => [s, ideas.filter((i) => i.status === s).length])),
+                        direction: deps.config.effective(p.id).dream.direction || null,
+                    };
+                }),
+            ),
+    ),
+    read(
+        "get_project",
+        "One project in full: what it is (a summary written from its notes, README and manifest, and when), the user's own notes about it, its folders, people, whether it's on, its direction and its ideas by status. The user's notes are their own words: where they and the summary disagree, the notes are right.",
+        { projectId: PROJECT_ID },
+        async (input, { deps }) => {
+            const p = projectOf(deps, input.projectId);
+            await deps.summaries.check(p.id);
+            const about = deps.summaries.view(p.id);
+            const ideas = deps.store.proposals(p.id);
+            return json({
+                id: p.id,
+                name: p.name,
+                on: !p.off,
+                summary: about.summary ?? (about.writing ? "Being written right now; ask again in a minute." : null),
+                gist: about.gist,
+                summaryWrittenAt: about.writtenAt,
+                ownerNotes: about.ownerNotes || null,
+                codeFolders: p.codeFolders,
+                docFolders: p.docFolders,
+                people: p.people,
+                lastWorkAt: lastWorkAt(deps.store, p.id),
+                ideas: Object.fromEntries(STATUSES.map((s) => [s, ideas.filter((i) => i.status === s).length])),
+                direction: deps.config.effective(p.id).dream.direction || null,
+            });
+        },
     ),
     read(
         "list_ideas",
@@ -361,6 +398,7 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
                     ...(s.inherited !== undefined ? { inherited: typeof s.inherited === "string" ? clip(s.inherited, 300) : s.inherited } : {}),
                     kind: s.kind,
                     ...(s.options ? { options: s.options } : {}),
+                    ...(s.followsLabel ? { emptyMeans: s.followsLabel } : {}),
                     ...(s.min !== undefined ? { min: s.min, max: s.max } : {}),
                     perProject: s.perProject,
                 })),

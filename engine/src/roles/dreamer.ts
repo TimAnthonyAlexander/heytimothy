@@ -1,6 +1,7 @@
-import type { NewProposal, Project, ProposalKind, ProposalSize } from "../store.ts";
+import type { NewProposal, Project, ProjectSummary, ProposalKind, ProposalSize } from "../store.ts";
 import { projectReadTools, type ProjectScope } from "../tools/projectFiles.ts";
 import type { Role, RoleModel } from "./runner.ts";
+import { aboutProject } from "./summarizer.ts";
 
 const MAX_PROPOSALS = 5;
 const KINDS: readonly ProposalKind[] = ["fix", "feature", "business"];
@@ -11,6 +12,8 @@ const SYSTEM = `You are a dreamer for Hey Timothy, a stakeholder in one person's
 Your one job: look through one project and come back with ideas worth building next. Read what you need with the tools (code and documents, read-only), then call submit_proposals once.
 
 The code is the truth. Documents (plans, notes, READMEs) go stale: they may describe things as planned that are long built, or things that were dropped. Use them for context at most, never as the source of an idea.
+
+You may be given what the project is (a summary written from its notes, README and manifest) and the owner's notes about it. The summary is orientation, so you don't spend turns finding out what the project is. The owner's notes are his own words and true: an idea that contradicts them is wrong.
 
 Good proposals:
 - Come from the code: something you saw in it that is missing, broken, rough or could be much better.
@@ -32,11 +35,14 @@ export interface DreamerInput {
     readonly earlierTitles: readonly string[];
     // The owner's direction for ideas, in their words
     readonly direction?: string;
+    // What the project is, and the owner's notes about it
+    readonly summary?: ProjectSummary | null;
 }
 
-export const dreamerPrompt = ({ project, earlierTitles, direction }: DreamerInput): string =>
+export const dreamerPrompt = ({ project, earlierTitles, direction, summary }: DreamerInput): string =>
     [
         `Project: ${project.name}`,
+        ...aboutProject(summary),
         ...(direction?.trim() ? [`The owner's direction for ideas: ${direction.trim()}\nLook in that direction first; the code still decides what makes sense.`] : []),
         project.people.length ? `People: ${project.people.join(", ")}` : "People: just the owner",
         project.codeFolders.length ? `Code folders:\n${project.codeFolders.join("\n")}` : "Code folders: none",

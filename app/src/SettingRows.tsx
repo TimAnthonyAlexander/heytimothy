@@ -19,7 +19,9 @@ export function modelName(id: string): string {
 const choiceName = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, ' ')
 
 const labelOf = (s: Setting, v: SettingValue) =>
-  (s.kind === 'effort'
+  (v === '' && s.followsLabel
+    ? s.followsLabel
+    : s.kind === 'effort'
     ? EFFORT_LABELS[String(v)]
     : s.kind === 'model'
       ? modelName(String(v))
@@ -105,7 +107,13 @@ function Row({ setting, onChange, inProject }: { setting: Setting; onChange: Cha
         {source && <span>{source}</span>}
         {own && fallback !== undefined && (
           <ButtonBase onClick={() => void change(null)} sx={{ fontSize: 'inherit', fontWeight: 550, color: 'primary.main', borderRadius: 1, '&:hover': { color: 'primary.dark' } }}>
-            {fallback === '' ? (inProject ? 'Use central (none)' : 'Clear') : inProject ? `Use central (${labelOf(setting, fallback)})` : `Reset to ${labelOf(setting, fallback)}`}
+            {fallback === '' && !setting.followsLabel
+              ? inProject
+                ? 'Use central (none)'
+                : 'Clear'
+              : inProject
+                ? `Use central (${labelOf(setting, fallback)})`
+                : `Reset to ${fallback === '' ? labelOf(setting, fallback).toLowerCase() : labelOf(setting, fallback)}`}
           </ButtonBase>
         )}
       </Box>

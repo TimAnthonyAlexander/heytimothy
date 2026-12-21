@@ -7,6 +7,7 @@ import { FreezeService } from "../freeze.ts";
 import type { EngineDeps } from "../server.ts";
 import { SettingsService } from "../settings.ts";
 import { Store } from "../store.ts";
+import { Summaries } from "../summaries.ts";
 import { WorkService } from "../work.ts";
 import type { YeRunner } from "../ye.ts";
 
@@ -21,5 +22,8 @@ export function testDeps(central: Record<string, unknown> = {}, token = "t", ye:
     const freeze = new FreezeService(store, config);
     const aside = new Aside(store, config, ye);
     const builds = new BuildService(store, config, ye, aside);
-    return { store, config, freeze, builds, aside, work: new WorkService(store, config, freeze, builds, undefined, aside), token, settingsFile };
+    const work = new WorkService(store, config, freeze, builds, undefined, aside);
+    // Summaries are held as if paused, so other tests' scripted model replies aren't used up by
+    // one; summaries.test.ts makes its own
+    return { store, config, freeze, builds, aside, work, summaries: new Summaries(store, config, () => true), token, settingsFile };
 }

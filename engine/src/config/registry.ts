@@ -31,6 +31,9 @@ export interface SettingDef {
     readonly options?: readonly string[];
     readonly min?: number;
     readonly max?: number;
+    // An empty value means "the same as this other setting", shown as `followsLabel`
+    readonly follows?: string;
+    readonly followsLabel?: string;
 }
 
 export const CLAUDE_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5", "claude-sonnet-5", "claude-fable-5-2"] as const;
@@ -210,6 +213,28 @@ export const SETTINGS: readonly SettingDef[] = [
         perProject: true,
     },
     {
+        path: "models.summary.model",
+        group: "Models",
+        label: "Summary model",
+        description: "Writes what each project is, from its notes, README and manifest, so Timothy knows your projects. A short, small job.",
+        kind: "model",
+        options: ["", ...CLAUDE_MODELS],
+        default: "",
+        follows: "models.dreamer.model",
+        followsLabel: "Same as the dreamer",
+        perProject: true,
+    },
+    {
+        path: "models.summary.effort",
+        group: "Models",
+        label: "Summary effort",
+        description: "How hard the summary model thinks.",
+        kind: "effort",
+        options: ALL_EFFORTS,
+        default: "low",
+        perProject: true,
+    },
+    {
         path: "models.talk.model",
         group: "Models",
         label: "Talk model",
@@ -373,6 +398,7 @@ export function checkValue(def: SettingDef, value: unknown): { ok: true; value: 
     switch (def.kind) {
         case "model":
             // Any Claude id dario serves; the list in CLAUDE_MODELS is only what the page offers
+            if (value === "" && def.follows) return { ok: true, value };
             return typeof value === "string" && /^claude-[a-z0-9-]+(\[[a-z0-9]+\])?$/.test(value)
                 ? { ok: true, value }
                 : { ok: false, error: "a Claude model id like claude-opus-5-5" };
