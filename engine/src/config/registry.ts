@@ -10,7 +10,7 @@ export type SettingKind = "model" | "effort" | "url" | "text" | "longtext" | "ch
 export const DEFAULT_BUILD_INSTRUCTIONS = [
     "- Work on your own new branch, with the name given above, in every repository you change. Commit there in clear commits and push that branch.",
     "- Never commit to, merge into, rebase or push any branch that already existed.",
-    "- When you're done, switch every repository back to the branch it was on, with no uncommitted changes.",
+    "- When you're done, switch every repository back to the branch it was on, with no uncommitted changes. Switching branches changes files on disk; that's your own checkout, not someone else's edits, so don't report it as outside changes.",
     "- Read each repository's notes (CLAUDE.md, YE.md, AGENTS.md, README) and follow its conventions.",
     "- Nothing real may happen: no emails, payments, deploys, messages or calls to production services.",
     "- Database changes must be easy to reverse: additions only, never dropping or rewriting data. Back up a local database before migrating it.",
