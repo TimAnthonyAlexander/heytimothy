@@ -239,12 +239,14 @@ const NEAR_WEEK = 15
 export function usageLine(usage: Now['usage'], next: Now['next'], at = new Date()): string | null {
   if (!usage) return null
   const parts: string[] = []
+  // A window that resets before his next start can't hold him back
+  const resetsFirst = (resetAt: string | null) => next.kind === 'at' && resetAt !== null && resetAt <= next.at
   const five = usage.fiveHour
-  if (five && next.kind !== 'window' && next.kind !== 'week' && five.usedPercent >= usage.limits.fiveHour - NEAR_FIVE_HOUR) {
+  if (five && next.kind !== 'window' && next.kind !== 'week' && !resetsFirst(five.resetAt) && five.usedPercent >= usage.limits.fiveHour - NEAR_FIVE_HOUR) {
     parts.push(`5-hour window ${Math.round(five.usedPercent)}% used${five.resetAt ? `, resets ${resetSaid(five.resetAt, at)}` : ''}`)
   }
   const week = usage.week
-  if (week && next.kind !== 'week' && week.usedPercent >= usage.limits.week - NEAR_WEEK) {
+  if (week && next.kind !== 'week' && !resetsFirst(week.resetAt) && week.usedPercent >= usage.limits.week - NEAR_WEEK) {
     parts.push(`This week ${Math.round(week.usedPercent)}% used${week.resetAt ? `, resets ${resetSaid(week.resetAt, at)}` : ''}`)
   }
   return parts.length ? parts.join(' · ') : null

@@ -57,6 +57,9 @@ describe('your plan', () => {
     expect(usageLine(usage(80, 30), { kind: 'window', used: 80, resetAt: null }, at)).toBeNull()
     expect(usageLine(usage(null, null), { kind: 'soon' }, at)).toBeNull()
     expect(usageLine(null, { kind: 'soon' }, at)).toBeNull()
+    // It resets before he starts, so it can't hold him back
+    expect(usageLine(usage(60, 30), { kind: 'at', at: t(22, 2) }, at)).toBeNull()
+    expect(usageLine(usage(60, 30), { kind: 'at', at: t(21, 15) }, at)).toBe(`5-hour window 60% used, resets at ${time(t(21, 16))}`)
   })
 
   test('tokens as people read them', () => {
