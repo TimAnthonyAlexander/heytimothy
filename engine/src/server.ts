@@ -188,6 +188,19 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
         deps.work.stop();
         return json(req, 200, await deps.work.now());
     }
+    if (m === "POST" && pathname === "/pause") {
+        const { until } = await readBody(req);
+        if (until !== null && typeof until !== "string") throw new BadRequest("until_invalid");
+        const at = until === null ? null : new Date(until);
+        if (at && Number.isNaN(at.getTime())) throw new BadRequest("until_invalid");
+        if (at && at.getTime() <= Date.now()) throw new BadRequest("until_in_the_past");
+        deps.work.pause(at);
+        return json(req, 200, await deps.work.now());
+    }
+    if (m === "POST" && pathname === "/resume") {
+        deps.work.resume();
+        return json(req, 200, await deps.work.now());
+    }
     const retry = pathname.match(/^\/builds\/(\d+)\/retry$/);
     if (m === "POST" && retry) {
         deps.work.retry(Number(retry[1]));

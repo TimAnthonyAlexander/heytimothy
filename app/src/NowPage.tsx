@@ -9,8 +9,9 @@ import { refreshNow, setNow, useNow } from './now'
 import { Orbit } from './Orbit'
 import { Lyrics } from './ui/Lyrics'
 import type { Mood } from './ui/Presence'
+import { TextInput } from './ui/fields'
 import { When } from './ui/When'
-import { blockedLine, dreamFailedLine, failedLine, shownDreams, speak, type Act } from './voice'
+import { blockedLine, dreamFailedLine, failedLine, shownDreams, speak, whenLine, type Act } from './voice'
 
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
@@ -40,6 +41,80 @@ function Ask({ text, project, answers }: { text: string; project: string; answer
           {a.label}
         </ButtonBase>
       ))}
+    </Box>
+  )
+}
+
+/** A quiet text button in a gray line: gray, or the accent for the one to press */
+function Quiet({ label, strong, disabled, onClick }: { label: string; strong?: boolean; disabled?: boolean; onClick: () => void }) {
+  return (
+    <ButtonBase
+      disabled={disabled}
+      onClick={onClick}
+      sx={{ font: 'inherit', fontWeight: strong ? 550 : 'inherit', color: strong ? 'primary.main' : 'text.secondary', borderRadius: 1, '&:hover': { color: strong ? 'primary.dark' : 'text.primary' }, '&.Mui-disabled': { opacity: 0.5 } }}
+    >
+      {label}
+    </ButtonBase>
+  )
+}
+
+// For the date picker: a local time as "2026-12-21T09:00"
+const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+
+/** The ways to pause, as local times; null is until you resume */
+function pauseChoices(at = new Date()): { label: string; until: Date | null }[] {
+  const day = (offset: number, hour: number) => {
+    const d = new Date(at)
+    d.setDate(d.getDate() + offset)
+    d.setHours(hour, 0, 0, 0)
+    return d
+  }
+  const toMonday = (8 - at.getDay()) % 7 || 7
+  return [
+    { label: 'Rest of today', until: day(1, 0) },
+    { label: 'Until tomorrow morning', until: day(1, 9) },
+    ...(toMonday > 1 ? [{ label: 'Until Monday morning', until: day(toMonday, 9) }] : []),
+    { label: 'Until I resume', until: null },
+  ]
+}
+
+/** When he works next, with Pause (or Resume) right there */
+function WhenLine({ now, busy, run }: { now: Now; busy: boolean; run: (call: () => Promise<Now>) => void }) {
+  const [choosing, setChoosing] = useState(false)
+  const [picked, setPicked] = useState<string | null>(null)
+  const pause = (until: Date | null) => {
+    setChoosing(false)
+    setPicked(null)
+    run(() => engine.pause(until ? until.toISOString() : null))
+  }
+  const line = { fontSize: '0.75rem', lineHeight: 1.45, color: 'text.secondary', display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: 1.5, rowGap: 0.5 }
+
+  if (picked !== null) {
+    const time = new Date(picked)
+    return (
+      <Box sx={line}>
+        Pause until
+        <TextInput type="datetime-local" value={picked} onChange={(e) => setPicked(e.target.value)} inputProps={{ min: localInput(new Date()), 'aria-label': 'Pause until' }} />
+        <Quiet label="Pause" strong disabled={busy || !(time.getTime() > Date.now())} onClick={() => pause(time)} />
+        <Quiet label="Cancel" onClick={() => setPicked(null)} />
+      </Box>
+    )
+  }
+  if (choosing) {
+    return (
+      <Box sx={line}>
+        {pauseChoices().map((c) => (
+          <Quiet key={c.label} label={c.label} disabled={busy} onClick={() => pause(c.until)} />
+        ))}
+        <Quiet label="Pick a time" onClick={() => setPicked(localInput(pauseChoices()[1]!.until!))} />
+        <Quiet label="Cancel" onClick={() => setChoosing(false)} />
+      </Box>
+    )
+  }
+  return (
+    <Box sx={line}>
+      <span>{whenLine(now.next)}</span>
+      {now.next.kind === 'paused' ? <Quiet label="Resume" strong disabled={busy} onClick={() => run(engine.resume)} /> : <Quiet label="Pause" disabled={busy} onClick={() => setChoosing(true)} />}
     </Box>
   )
 }
@@ -219,8 +294,11 @@ export function NowPage() {
           </Box>
         )}
 
+        <Box sx={{ mt: 6 }}>
+          <WhenLine now={now} busy={busy} run={(call) => void run(call)} />
+        </Box>
         {now.nextFreezeAt && (
-          <Typography variant="body2" color="textSecondary" sx={{ mt: 6 }}>
+          <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
             Your weekly freeze is <When iso={now.nextFreezeAt} />
           </Typography>
         )}

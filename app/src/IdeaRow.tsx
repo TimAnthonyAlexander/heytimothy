@@ -12,6 +12,11 @@ const rise = keyframes`
   from { opacity: 0; transform: translateY(12px); }
   to   { opacity: 1; transform: none; }
 `
+// The idea a link brought you to: a tint that fades
+const found = keyframes`
+  from { background-color: color-mix(in srgb, var(--mui-palette-primary-main) 9%, transparent); }
+  to   { background-color: transparent; }
+`
 
 export const KIND: Record<Proposal['kind'], string> = { fix: 'Fix', feature: 'Feature', business: 'Business' }
 const DECIDED: Partial<Record<Proposal['status'], string>> = { go: 'Going ahead', deferred: 'Waits for later', vetoed: 'Vetoed' }
@@ -72,6 +77,7 @@ export function IdeaRow({
   build,
   arriving = null,
   project,
+  focused = false,
 }: {
   p: Proposal
   // After any answer or rework: the parent loads again
@@ -81,6 +87,8 @@ export function IdeaRow({
   arriving?: number | null
   // The project's name, where the list holds several
   project?: string
+  // A link brought you here: it shows itself
+  focused?: boolean
 }) {
   const [changing, setChanging] = useState(false)
   const [feedback, setFeedback] = useState('')
@@ -111,10 +119,12 @@ export function IdeaRow({
 
   return (
     <Box
+      id={`idea-${p.id}`}
       sx={{
         py: 1.75,
         borderTop: '1px solid var(--ui-hairline)',
-        animation: arriving === null ? 'none' : `${rise} 520ms ${EASE_OUT} ${arriving * 110}ms both`,
+        scrollMarginTop: 96,
+        animation: arriving !== null ? `${rise} 520ms ${EASE_OUT} ${arriving * 110}ms both` : focused ? `${found} 2400ms ease-out 300ms both` : 'none',
         '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
       }}
     >

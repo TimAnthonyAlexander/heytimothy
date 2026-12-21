@@ -139,6 +139,8 @@ export type Now = {
   projects: ProjectFacts[]
   session: { kind: WorkKind; stopping: boolean } | null
   nextFreezeAt: string | null
+  // When he works next on his own; `until` null: until you resume
+  next: { kind: 'paused'; until: string | null } | { kind: 'manual' }
   queue: { proposal: Proposal; project: string; blocked: string | null }[]
   failed: { proposal: Proposal; project: string; build: Build }[]
   // Projects whose last dream failed, until a dream about them works
@@ -199,6 +201,8 @@ export const engine = {
   stopWork: () => request<Now>('/now/stop', post),
   seenNow: () => request<Now>('/now/seen', post),
   retryBuild: (buildId: number) => request<Now>(`/builds/${buildId}/retry`, post),
+  pause: (until: string | null) => request<Now>('/pause', { method: 'POST', body: JSON.stringify({ until }) }),
+  resume: () => request<Now>('/resume', post),
 }
 
 /** The engine's health, asked at mount and every 30 s */

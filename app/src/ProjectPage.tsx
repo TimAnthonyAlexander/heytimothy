@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Box, ButtonBase, Typography } from '@mui/material'
 import { keyframes } from '@emotion/react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { engine, type Build, type ProjectPage as Page, type Proposal } from './engine'
 import { IdeaRow } from './IdeaRow'
 import { setNow, useNow } from './now'
@@ -59,6 +59,8 @@ function Pill({ children, quiet, disabled, onClick }: { children: ReactNode; qui
 
 export function ProjectPage() {
   const id = Number(useParams().id)
+  // The idea a link points at (the Now page names what's ready)
+  const focus = Number(useSearchParams()[0].get('idea')) || null
   const navigate = useNavigate()
   const { now } = useNow()
   const [page, setPage] = useState<Page | null>(null)
@@ -91,6 +93,11 @@ export function ProjectPage() {
       void load()
     }
   }, [here, load])
+
+  const loaded = page !== null && !!now
+  useEffect(() => {
+    if (loaded && focus) document.getElementById(`idea-${focus}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }, [loaded, focus])
 
   if (error && !page) return <EmptyState title="This project didn't load" text={error} />
   if (!page || !now) return null
@@ -207,7 +214,7 @@ export function ProjectPage() {
       {open.length > 0 && (
         <Section title="Waiting for you">
           {open.map((p, i) => (
-            <IdeaRow key={p.id} p={p} arriving={arriving(p, i)} onChange={() => void load()} />
+            <IdeaRow key={p.id} p={p} arriving={arriving(p, i)} focused={p.id === focus} onChange={() => void load()} />
           ))}
         </Section>
       )}
@@ -215,7 +222,7 @@ export function ProjectPage() {
       {built.length > 0 && (
         <Section title="Built">
           {built.map((p) => (
-            <IdeaRow key={p.id} p={p} build={latestBuild.get(p.id)} onChange={() => void load()} />
+            <IdeaRow key={p.id} p={p} build={latestBuild.get(p.id)} focused={p.id === focus} onChange={() => void load()} />
           ))}
         </Section>
       )}
@@ -223,7 +230,7 @@ export function ProjectPage() {
       {ahead.length > 0 && (
         <Section title="Going ahead">
           {ahead.map((p) => (
-            <IdeaRow key={p.id} p={p} onChange={() => void load()} />
+            <IdeaRow key={p.id} p={p} focused={p.id === focus} onChange={() => void load()} />
           ))}
         </Section>
       )}

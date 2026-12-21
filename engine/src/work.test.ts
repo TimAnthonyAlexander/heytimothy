@@ -7,6 +7,7 @@ import type { NewProposal, Project, Proposal } from "./store.ts";
 import { testDeps } from "./testing/deps.ts";
 import { FakeDario, toolUse } from "./testing/fakeDario.ts";
 import { branchCommitReturn, makeRepo } from "./testing/repo.ts";
+import { WorkService } from "./work.ts";
 import type { YeJob, YeOutcome, YeRunner } from "./ye.ts";
 
 const dario = new FakeDario();
@@ -277,6 +278,77 @@ describe("start dreaming", () => {
         expect((await deps.work.now()).button).toEqual({ action: "dream", count: 0, disabled: "Add a project with a code or document folder first." });
         expect((await call(deps, "/now/start", { kind: "work" })).status).toBe(409);
         expect((await call(deps, "/now/start", { kind: "nap" })).status).toBe(400);
+    });
+});
+
+describe("pause", () => {
+    test("with no pause he only works when you start him", async () => {
+        const deps = testDeps();
+        expect((await deps.work.now()).next).toEqual({ kind: "manual" });
+        expect(deps.work.paused()).toBe(false);
+    });
+
+    test("a pause until a time is over by itself once the time passes", async () => {
+        const deps = testDeps();
+        const end = new Date(Date.now() + 3_600_000);
+        const body = (await (await call(deps, "/pause", { until: end.toISOString() })).json()) as { next: unknown };
+        expect(body.next).toEqual({ kind: "paused", until: end.toISOString() });
+        expect(deps.work.paused()).toBe(true);
+
+        const later = new Date(end.getTime() + 1000);
+        expect(deps.work.paused(later)).toBe(false);
+        expect((await deps.work.now(later)).next).toEqual({ kind: "manual" });
+    });
+
+    test("until you resume, however long that is", async () => {
+        const deps = testDeps();
+        const body = (await (await call(deps, "/pause", { until: null })).json()) as { next: unknown };
+        expect(body.next).toEqual({ kind: "paused", until: null });
+        expect(deps.work.paused(new Date("2099-01-01T00:00:00Z"))).toBe(true);
+
+        const resumed = (await (await call(deps, "/resume", {})).json()) as { next: unknown };
+        expect(resumed.next).toEqual({ kind: "manual" });
+        expect(deps.work.paused()).toBe(false);
+    });
+
+    test("refuses a time that isn't one, or has passed", async () => {
+        const deps = testDeps();
+        expect(await (await call(deps, "/pause", {})).json()).toEqual({ error: "until_invalid" });
+        expect(await (await call(deps, "/pause", { until: "soon" })).json()).toEqual({ error: "until_invalid" });
+        expect(await (await call(deps, "/pause", { until: "2020-01-01T00:00:00Z" })).json()).toEqual({ error: "until_in_the_past" });
+        expect(deps.work.paused()).toBe(false);
+    });
+
+    test("pausing mid-session acts like Stop; the buttons still start work while paused", async () => {
+        const { ye, jobs, release } = gatedYe();
+        const deps = testDeps({}, "t", ye);
+        const { proposals } = addProject(deps, "Shop", [await makeRepo()], [idea("One"), idea("Two")]);
+        proposals.forEach((p, i) => goAt(deps, p, `2026-12-0${i + 1}T10:00:00Z`));
+
+        await deps.work.start("work");
+        await until(() => jobs.length === 1);
+        const paused = (await (await call(deps, "/pause", { until: null })).json()) as { session: unknown };
+        expect(paused.session).toEqual({ kind: "work", stopping: true });
+        release();
+        await deps.work.settled();
+        expect(jobs.map(titleOf)).toEqual(["One"]);
+
+        expect((await call(deps, "/now/start", { kind: "work" })).status).toBe(200);
+        await until(() => jobs.length === 2);
+        release();
+        await deps.work.settled();
+        expect(jobs.map(titleOf)).toEqual(["One", "Two"]);
+        expect(deps.work.paused()).toBe(true);
+    });
+
+    test("survives a restart: a new WorkService on the same store is still paused", () => {
+        const deps = testDeps();
+        const end = new Date(Date.now() + 86_400_000);
+        deps.work.pause(end);
+        const again = new WorkService(deps.store, deps.config, deps.freeze, deps.builds);
+        expect(again.pausedUntil()).toEqual({ until: end.toISOString() });
+        again.pause(null);
+        expect(new WorkService(deps.store, deps.config, deps.freeze, deps.builds).pausedUntil()).toEqual({ until: null });
     });
 });
 

@@ -1,6 +1,6 @@
 // Start working / Start dreaming: one session at a time that runs Go'd builds, or dreams
 // about every project, one after another. Stop lets the current one finish, then ends.
-// Nothing new starts while a freeze is open.
+// Nothing new starts while a freeze is open. A pause holds back automatic starts until a time.
 import { BuildError, type BuildService } from "./builds.ts";
 import { DreamError, dreamSettled, startDream } from "./dreams.ts";
 import type { FreezeService } from "./freeze.ts";
@@ -35,6 +35,12 @@ export type Doing =
     | { readonly kind: "building"; readonly projectId: number; readonly project: string; readonly title: string; readonly since: string; readonly branch: string }
     | { readonly kind: "dreaming"; readonly projectIds: readonly number[]; readonly projects: readonly string[]; readonly since: string };
 
+/** When Timothy works next on his own. So far only the buttons start work. */
+export type Next =
+    // `until` null: until you resume
+    | { readonly kind: "paused"; readonly until: string | null }
+    | { readonly kind: "manual" };
+
 export interface QueueItem {
     readonly proposal: Proposal;
     readonly project: string;
@@ -62,6 +68,7 @@ export interface Now {
     readonly projects: readonly ProjectFacts[];
     readonly session: { readonly kind: WorkKind; readonly stopping: boolean } | null;
     readonly nextFreezeAt: string | null;
+    readonly next: Next;
     readonly queue: readonly QueueItem[];
     readonly failed: readonly { readonly proposal: Proposal; readonly project: string; readonly build: Build }[];
     // Projects whose last dream failed, until a dream about them works
@@ -82,6 +89,9 @@ const CHANGE_TTL_MS = 60_000;
 const SEEN_KEY = "now.seenAt";
 // Results older than this aren't news anymore, even if you never said Done
 const RESULTS_FOR_MS = 3 * 86_400_000;
+// An ISO time, or UNTIL_RESUME
+const PAUSE_KEY = "work.pausedUntil";
+const UNTIL_RESUME = "resume";
 
 export class WorkService {
     private session: Session | null = null;
@@ -143,6 +153,31 @@ export class WorkService {
     /** Lets the current build or dream finish, then ends the session */
     stop(): void {
         if (this.session) this.session.stopping = true;
+    }
+
+    /**
+     * Nothing starts on its own until `until` (null: until you resume). A running session
+     * ends as with Stop. The buttons still start work: pressing one is you deciding.
+     */
+    pause(until: Date | null): void {
+        this.store.setState(PAUSE_KEY, until ? until.toISOString() : UNTIL_RESUME);
+        this.stop();
+    }
+
+    resume(): void {
+        this.store.setState(PAUSE_KEY, null);
+    }
+
+    /** The pause in force at `at`, if any; one whose time passed is over by itself */
+    pausedUntil(at = new Date()): { readonly until: string | null } | null {
+        const value = this.store.getState(PAUSE_KEY);
+        if (value === UNTIL_RESUME) return { until: null };
+        return value && value > at.toISOString() ? { until: value } : null;
+    }
+
+    /** Whether automatic starts are held back at `at` */
+    paused(at = new Date()): boolean {
+        return this.pausedUntil(at) !== null;
     }
 
     /** For tests: wait until the session is over */
@@ -284,6 +319,7 @@ export class WorkService {
                   .sort((a, b) => b.id - a.id)
                   .slice(0, 8);
 
+        const pause = this.pausedUntil(at);
         const s = this.session;
         const button: Now["button"] = s
             ? { action: "stop", count: 0, disabled: s.stopping ? "Stops when the current one is done." : null }
@@ -299,6 +335,7 @@ export class WorkService {
             projects,
             session: s ? { kind: s.kind, stopping: s.stopping } : null,
             nextFreezeAt: open ? null : this.freeze.nextAt(at).toISOString(),
+            next: pause ? { kind: "paused", until: pause.until } : { kind: "manual" },
             queue,
             failed,
             failedDreams,

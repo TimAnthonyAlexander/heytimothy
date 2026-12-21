@@ -1,6 +1,8 @@
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
+import { Box, Link } from '@mui/material'
+import { Link as RouterLink } from 'react-router'
 import type { Now } from './engine'
-import { When } from './ui/When'
+import { when, When } from './ui/When'
 
 // What Timothy says on the Now page, in his own words, from the facts the engine has.
 // Written by hand, no model call: every line has to be true and said plainly.
@@ -64,9 +66,18 @@ export function speak(state: Now, at = Date.now()): Speech {
       if (ready.length > 0) {
         const where = [...new Set(ready.map((q) => q.project))]
         const first = state.projects.find((p) => p.name === where[0])
+        const advice = `Start me when you're not working in ${names(where)}.`
         return {
           line: ready.length === 1 ? `${ready[0]!.proposal.title} is ready to build.` : `${ready.length} things are ready to build.`,
-          detail: `Start me when you're not working in ${names(where)}.`,
+          detail:
+            ready.length === 1 ? (
+              advice
+            ) : (
+              <>
+                <ReadyList ready={ready} />
+                {advice}
+              </>
+            ),
           focus: first?.id ?? null,
           act: { kind: 'work', label: ready.length === 1 ? `Build ${ready[0]!.proposal.title}` : ready.length === 2 ? 'Build both' : `Build all ${ready.length}`, quiet: false },
         }
@@ -92,6 +103,42 @@ export function speak(state: Now, at = Date.now()): Speech {
       return { line, detail, focus: next.id, act: { kind: 'dream', projectId: next.id, label: `Dream about ${next.name}`, quiet: false } }
     }
   }
+}
+
+const READY_SHOWN = 3
+
+/** What's ready, by name, each a link to the idea on its project's page */
+function ReadyList({ ready }: { ready: Now['queue'] }) {
+  const shown = ready.slice(0, READY_SHOWN)
+  const rest = ready.length - shown.length
+  return (
+    <Box component="span" sx={{ display: 'block', mb: 0.5 }}>
+      {shown.map((q, i) => (
+        <Fragment key={q.proposal.id}>
+          {i > 0 && ' · '}
+          <Link component={RouterLink} to={`/projects/${q.proposal.projectId}?idea=${q.proposal.id}`} color="inherit" underline="hover" sx={{ '&:hover': { color: 'text.primary' } }}>
+            {q.proposal.title} in {q.project}
+          </Link>
+        </Fragment>
+      ))}
+      {rest > 0 && ` and ${rest} more`}
+    </Box>
+  )
+}
+
+/** When he works next on his own, in one quiet line */
+export function whenLine(next: Now['next'], at = new Date()): ReactNode {
+  if (next.kind === 'manual') return 'I only work when you start me'
+  if (next.until === null) return 'Paused until you resume'
+  const end = new Date(next.until)
+  if (end.getTime() === new Date(at).setHours(24, 0, 0, 0)) return 'Paused for the rest of today'
+  const { phrase, date } = when(next.until, at)
+  return (
+    <>
+      Paused until {phrase.replace(/^on /, '')}
+      {date && <Box component="span" sx={{ ml: 0.75 }}>{date}</Box>}
+    </>
+  )
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

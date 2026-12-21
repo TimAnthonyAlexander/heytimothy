@@ -51,5 +51,6 @@ export function statusLine(now: Now): string {
   if (d.kind === 'building') return `Building ${d.title}`
   if (d.kind === 'dreaming') return `Dreaming about ${d.projects.join(' and ')}`
   if (d.kind === 'freeze') return 'The freeze is open'
-  return now.session ? 'Getting ready' : 'Nothing running'
+  if (now.session) return 'Getting ready'
+  return now.next.kind === 'paused' ? 'Paused' : 'Nothing running'
 }
