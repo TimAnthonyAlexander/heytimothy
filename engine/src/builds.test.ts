@@ -181,7 +181,7 @@ describe("ye", () => {
         expect(parseSummary("not json")).toBeNull();
     });
 
-    const project = { id: 1, name: "Shop", codeFolders: ["/code/api", "/code/web"], docFolders: ["/docs"], people: [], createdAt: "" };
+    const project = { id: 1, name: "Shop", codeFolders: ["/code/api", "/code/web"], docFolders: ["/docs"], people: [], createdAt: "", off: false };
     const proposal = { id: 2, projectId: 1, dreamRunId: 1, title: "Dark mode!", what: "W", why: "Y", kind: "fix", size: "XS", urgent: false, status: "go", deferrals: 0, decidedAt: null, decidedBy: null, createdAt: "" } as const;
 
     test("the prompt names the branch, every folder and the owner's instructions; none, no section", () => {

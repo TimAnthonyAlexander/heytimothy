@@ -150,6 +150,8 @@ const MIGRATIONS: readonly string[] = [
         state TEXT NOT NULL DEFAULT 'aside' CHECK (state IN ('aside', 'kept', 'back', 'conflict', 'gone')),
         error TEXT
     );`,
+    // A project you switched off: Timothy leaves it alone, no dreams and no builds
+    `ALTER TABLE project ADD COLUMN off INTEGER NOT NULL DEFAULT 0`,
 ];
 
 export type ProposalKind = "fix" | "feature" | "business";
@@ -175,6 +177,8 @@ export interface NewProject {
 export interface Project extends NewProject {
     readonly id: number;
     readonly createdAt: string;
+    // Switched off: Timothy leaves it alone
+    readonly off: boolean;
 }
 
 export interface DreamRun {
@@ -457,8 +461,8 @@ export class Store {
     }
 
     getProject(id: number): Project | null {
-        const row = this.db.query("SELECT id, name, created_at FROM project WHERE id = $id").get({ id }) as
-            | { id: number; name: string; created_at: string }
+        const row = this.db.query("SELECT id, name, created_at, off FROM project WHERE id = $id").get({ id }) as
+            | { id: number; name: string; created_at: string; off: number }
             | null;
         if (!row) return null;
         const folders = this.db
@@ -471,6 +475,7 @@ export class Store {
             id: row.id,
             name: row.name,
             createdAt: row.created_at,
+            off: row.off === 1,
             codeFolders: folders.filter((f) => f.kind === "code").map((f) => f.path),
             docFolders: folders.filter((f) => f.kind === "docs").map((f) => f.path),
             people: people.map((p) => p.name),
@@ -480,6 +485,15 @@ export class Store {
     listProjects(): Project[] {
         const ids = this.db.query("SELECT id FROM project ORDER BY name COLLATE NOCASE").all() as { id: number }[];
         return ids.map(({ id }) => this.getProject(id)!);
+    }
+
+    setProjectOff(id: number, off: boolean): void {
+        this.db.query("UPDATE project SET off = $off WHERE id = $id").run({ id, off: off ? 1 : 0 });
+    }
+
+    /** The projects switched off */
+    offProjects(): Set<number> {
+        return new Set((this.db.query("SELECT id FROM project WHERE off = 1").all() as { id: number }[]).map((r) => r.id));
     }
 
     startDreamRun(projectId: number, auto = false): DreamRun {

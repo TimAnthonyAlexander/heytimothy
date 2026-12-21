@@ -12,7 +12,7 @@ import type { YeOutcome, YeRunner } from "./ye.ts";
 export class BuildError extends Error {
     constructor(
         message: string,
-        readonly code: "not_found" | "not_go" | "no_repo" | "busy" | "dirty" | "detached" | "recently_used" | "not_back",
+        readonly code: "not_found" | "not_go" | "no_repo" | "busy" | "dirty" | "detached" | "recently_used" | "not_back" | "off",
     ) {
         super(message);
     }
@@ -189,6 +189,8 @@ export class BuildService {
             }
             before.push({ repo, branch, head: await gitOk(repo, ["rev-parse", "HEAD"]), branches: await localBranches(repo) });
         }
+        // Looked at last: it may have been switched off while git was asked
+        if (this.store.getProject(project.id)?.off) throw new BuildError(`${project.name} is switched off.`, "off");
         return { proposal, project, settings, before, parked, aside: aside ?? null };
     }
 

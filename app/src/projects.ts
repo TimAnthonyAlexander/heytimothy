@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { engine, type NewProject, type Project } from './engine'
+import { setNow } from './now'
 
 // The project list, shared by the sidebar and every page: one copy, refreshed after a change.
 let projects: Project[] | undefined
@@ -59,4 +60,15 @@ export async function updateProject(id: number, patch: Partial<NewProject>): Pro
 export async function deleteProject(id: number): Promise<void> {
   await engine.deleteProject(id)
   await load()
+}
+
+/** The project's switch: shown at once, then what the engine says (back as it was if it failed) */
+export async function switchProject(id: number, on: boolean): Promise<void> {
+  projects = projects?.map((p) => (p.id === id ? { ...p, off: !on } : p))
+  notify()
+  try {
+    setNow((await engine.switchProject(id, on)).now)
+  } finally {
+    await load()
+  }
 }

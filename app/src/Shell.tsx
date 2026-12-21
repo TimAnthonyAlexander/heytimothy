@@ -1,14 +1,15 @@
 import { useState, type ElementType } from 'react'
-import { Box, Button, IconButton, Tooltip, Typography } from '@mui/material'
+import { Box, Button, ButtonBase, IconButton, Tooltip, Typography } from '@mui/material'
 import { Activity, ChevronRight, MessageCircle, Plus, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
 import { NavLink, Outlet, useMatches } from 'react-router'
 import { CreateProject } from './CreateProject'
 import { useEngineHealth } from './engine'
 import { isWorking, statusLine, useNow } from './now'
-import { useProjects } from './projects'
+import { switchProject, useProjects } from './projects'
 import { TalkPanel } from './Talk'
 import { itemSx } from './ui/item'
 import { Mark } from './ui/Mark'
+import { switchHint, switchLabel } from './voice'
 
 const SIDEBAR_WIDTH = 240
 // The frame's band above the page: the breadcrumb and the page's actions sit on it
@@ -92,6 +93,36 @@ function NowStatus() {
   )
 }
 
+/** A project's on/off switch, shown under the pointer: off, Timothy leaves it alone */
+function ProjectSwitch({ id, name, off }: { id: number; name: string; off: boolean }) {
+  return (
+    <Tooltip title={switchHint(name, off)} placement="right" enterDelay={500}>
+      <ButtonBase
+        className="switch"
+        role="switch"
+        aria-checked={!off}
+        aria-label={switchLabel(name)}
+        // A failed switch flips back by itself (the list is loaded again)
+        onClick={() => void switchProject(id, off).catch(() => {})}
+        sx={{
+          position: 'absolute',
+          right: 8,
+          top: '50%',
+          mt: '-6px',
+          width: 20,
+          height: 12,
+          borderRadius: 6,
+          opacity: 0,
+          bgcolor: off ? 'var(--ui-field-border)' : 'primary.main',
+          transition: 'opacity 120ms, background-color 150ms',
+          '&::after': { content: '""', position: 'absolute', top: 2, left: off ? 2 : 10, width: 8, height: 8, borderRadius: '50%', bgcolor: '#fff', transition: 'left 150ms' },
+          '@media (hover: none)': { opacity: 1 },
+        }}
+      />
+    </Tooltip>
+  )
+}
+
 function ProjectList() {
   const { projects, error } = useProjects()
   const [creating, setCreating] = useState(false)
@@ -111,14 +142,15 @@ function ProjectList() {
       {projects && projects.length > 0 ? (
         <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
           {projects.map((p) => (
-            <li key={p.id}>
-              <Box component={NavLink} to={`/projects/${p.id}`} sx={itemSx}>
+            <Box component="li" key={p.id} sx={{ position: 'relative', '&:hover .switch, & .switch.Mui-focusVisible': { opacity: 1 } }}>
+              <Box component={NavLink} to={`/projects/${p.id}`} sx={{ ...itemSx, pr: 4, '& > span': { opacity: p.off ? 0.45 : 1, transition: 'opacity 150ms' } }}>
                 <Mark text={p.name} />
                 <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {p.name}
                 </Box>
               </Box>
-            </li>
+              <ProjectSwitch id={p.id} name={p.name} off={p.off} />
+            </Box>
           ))}
         </Box>
       ) : (

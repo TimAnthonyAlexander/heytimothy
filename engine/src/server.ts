@@ -227,7 +227,7 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
         if (m === "POST") return json(req, 201, { project: deps.store.createProject(await parseProject(await readBody(req))) });
     }
 
-    const pm = pathname.match(/^\/projects\/(\d+)(?:\/(dreams|settings|changes))?$/);
+    const pm = pathname.match(/^\/projects\/(\d+)(?:\/(dreams|settings|changes|on))?$/);
     if (!pm) return json(req, 404, { error: "not_found" });
     const id = Number(pm[1]);
     const project = deps.store.getProject(id);
@@ -245,7 +245,7 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
             try {
                 return json(req, 202, { dream: startDream(id, deps) });
             } catch (e) {
-                if (e instanceof DreamError) return json(req, e.code === "already_dreaming" ? 409 : 400, { error: e.code, detail: e.message });
+                if (e instanceof DreamError) return json(req, e.code === "already_dreaming" || e.code === "off" ? 409 : 400, { error: e.code, detail: e.message });
                 throw e;
             }
         case "POST changes": {
@@ -255,6 +255,12 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
             deps.aside.answer(id, fingerprint, answer);
             await deps.work.recheck();
             return json(req, 200, await deps.work.now());
+        }
+        case "PUT on": {
+            const { on } = await readBody(req);
+            if (typeof on !== "boolean") throw new BadRequest("on_invalid");
+            await deps.work.switchProject(id, on);
+            return json(req, 200, { project: deps.store.getProject(id), now: await deps.work.now() });
         }
         case "GET settings":
             return json(req, 200, { settings: deps.config.describe(id) });

@@ -7,18 +7,22 @@ import { endTrail, pushStep, stepFor, trailKey } from "./trail.ts";
 export class DreamError extends Error {
     constructor(
         message: string,
-        readonly code: "not_found" | "no_folders" | "already_dreaming",
+        readonly code: "not_found" | "no_folders" | "already_dreaming" | "off",
     ) {
         super(message);
     }
 }
 
-const running = new Map<number, Promise<void>>();
+// A dream you stopped by switching its project off
+export const STOPPED_OFF = "Stopped: you switched the project off.";
+
+const running = new Map<number, { readonly done: Promise<void>; readonly abort: AbortController }>();
 
 /** Starts a dream for one project and returns at once; the run finishes in the background. `auto`: Timothy started it on his own */
 export function startDream(projectId: number, deps: { readonly store: Store; readonly config: SettingsService }, auto = false): DreamRun {
     const project = deps.store.getProject(projectId);
     if (!project) throw new DreamError("No such project.", "not_found");
+    if (project.off) throw new DreamError(`${project.name} is switched off. Turn it on to let Timothy dream about it.`, "off");
     if (project.codeFolders.length + project.docFolders.length === 0) throw new DreamError("Add a code or document folder first.", "no_folders");
     if (running.has(projectId)) throw new DreamError("Timothy is already dreaming about this project.", "already_dreaming");
 
@@ -28,15 +32,17 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
     const settings = deps.config.effective(projectId);
     const trail = trailKey("dream", run.id);
     const roots = [...project.codeFolders, ...project.docFolders];
-    const work = runRole(dreamerRole(settings.models.dreamer), dreamerPrompt({ project, earlierTitles }), project, {
+    const abort = new AbortController();
+    const done = runRole(dreamerRole(settings.models.dreamer), dreamerPrompt({ project, earlierTitles }), project, {
         baseUrl: settings.dario.baseUrl,
         store: deps.store,
+        signal: abort.signal,
         onTool: (name, input) => pushStep(trail, stepFor(name, input, roots)),
     })
         .then((out) =>
             deps.store.finishDreamRun(run.id, {
                 ok: out.result !== null,
-                error: out.error,
+                error: abort.signal.aborted && out.result === null ? STOPPED_OFF : out.error,
                 turns: out.turns,
                 inputTokens: out.usage.inputTokens + out.usage.cacheReadTokens + out.usage.cacheWriteTokens,
                 outputTokens: out.usage.outputTokens,
@@ -44,14 +50,19 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
                 transcript: out.transcript,
             }),
         )
-        .catch((e: Error) => deps.store.finishDreamRun(run.id, { ok: false, error: e.message, turns: 0, inputTokens: 0, outputTokens: 0, proposals: [] }))
+        .catch((e: Error) => deps.store.finishDreamRun(run.id, { ok: false, error: abort.signal.aborted ? STOPPED_OFF : e.message, turns: 0, inputTokens: 0, outputTokens: 0, proposals: [] }))
         .finally(() => {
             endTrail(trail);
             running.delete(projectId);
         });
-    running.set(projectId, work);
+    running.set(projectId, { done, abort });
     return run;
 }
 
+/** Stops a running dream about the project at once (its project was switched off) */
+export function stopDream(projectId: number): void {
+    running.get(projectId)?.abort.abort();
+}
+
 /** For tests: wait until a project's dream is done */
-export const dreamSettled = (projectId: number): Promise<void> => running.get(projectId) ?? Promise.resolve();
+export const dreamSettled = (projectId: number): Promise<void> => running.get(projectId)?.done ?? Promise.resolve();

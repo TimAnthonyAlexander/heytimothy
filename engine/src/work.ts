@@ -2,10 +2,11 @@
 // about every project, one after another. Stop lets the current one finish, then ends.
 // Nothing new starts while a freeze is open. A pause holds back automatic starts until a time.
 // The scheduler (schedule.ts) starts sessions on his own; the buttons ignore all of it.
-// Pause work puts a build away and parks it until you're done with the project.
+// Pause work puts a build away and parks it until you're done with the project. A project you
+// switch off is left alone: no dreams, no builds, nothing in the queue.
 import type { Aside, OldChanges, StashView } from "./aside.ts";
 import { BuildError, type BuildService, type HandBack } from "./builds.ts";
-import { DreamError, dreamSettled, startDream } from "./dreams.ts";
+import { DreamError, dreamSettled, startDream, stopDream } from "./dreams.ts";
 import type { FreezeService } from "./freeze.ts";
 import type { SettingsService } from "./settings.ts";
 import { lastActivity, repoRoot } from "./git.ts";
@@ -39,7 +40,7 @@ export interface Presence {
 export class WorkError extends Error {
     constructor(
         message: string,
-        readonly code: "busy" | "freeze_open" | "nothing_to_do",
+        readonly code: "busy" | "freeze_open" | "nothing_to_do" | "off",
     ) {
         super(message);
     }
@@ -103,8 +104,10 @@ export interface QueueItem {
 export interface ProjectFacts {
     readonly id: number;
     readonly name: string;
-    // It has folders he can read
+    // It has folders he can read, and it's on
     readonly dreamable: boolean;
+    // You switched it off: he leaves it alone
+    readonly off: boolean;
     // When he last dreamt about it or built in it
     readonly lastWorkAt: string | null;
     // The newest commit or branch switch in its repos; null without a repo
@@ -176,10 +179,10 @@ export class WorkService {
         private readonly aside: Aside | null = null,
     ) {}
 
-    /** Go'd proposals waiting for a build: paused builds first (oldest pause first), then oldest Go first */
+    /** Go'd proposals in projects that are on, waiting for a build: paused builds first (oldest pause first), then oldest Go first */
     queue(): Proposal[] {
         const latest = new Map(this.store.latestBuilds().map((b) => [b.proposalId, b]));
-        const go = this.store.proposalsWithStatus(["go"]);
+        const go = this.goInProjectsOn();
         const pausedAt = (p: Proposal) => latest.get(p.id)!.finishedAt ?? "";
         const parked = go.filter((p) => latest.get(p.id)?.status === "paused").sort((a, b) => pausedAt(a).localeCompare(pausedAt(b)));
         const waiting = go
@@ -191,18 +194,23 @@ export class WorkService {
         return [...parked, ...waiting];
     }
 
-    /** Paused builds, each with how long you need its project */
+    private goInProjectsOn(): Proposal[] {
+        const off = this.store.offProjects();
+        return this.store.proposalsWithStatus(["go"]).filter((p) => !off.has(p.projectId));
+    }
+
+    /** Paused builds in projects that are on, each with how long you need its project */
     parked(): Build[] {
-        const go = new Set(this.store.proposalsWithStatus(["go"]).map((p) => p.id));
+        const go = new Set(this.goInProjectsOn().map((p) => p.id));
         return this.store.latestBuilds().filter((b) => b.status === "paused" && go.has(b.proposalId));
     }
 
-    /** Projects Timothy can dream about, the one dreamt about longest ago first */
+    /** Projects Timothy can dream about (on, with folders), the one dreamt about longest ago first */
     dreamable(): Project[] {
         const last = (p: Project) => this.store.dreamRuns(p.id, 1)[0]?.startedAt ?? "";
         return this.store
             .listProjects()
-            .filter((p) => p.codeFolders.length + p.docFolders.length > 0)
+            .filter((p) => !p.off && p.codeFolders.length + p.docFolders.length > 0)
             .map((p) => ({ p, at: last(p) }))
             .sort((a, b) => a.at.localeCompare(b.at))
             .map(({ p }) => p);
@@ -211,6 +219,8 @@ export class WorkService {
     /** Builds the queue, or dreams about every project (or only `projectId`); `auto` when Timothy starts it himself */
     async start(kind: WorkKind, projectId?: number, auto?: AutoStart): Promise<void> {
         if (this.session) throw new WorkError("Timothy is already working.", "busy");
+        const named = projectId === undefined ? null : this.store.getProject(projectId);
+        if (named?.off) throw new WorkError(`${named.name} is switched off. Turn it on to let Timothy work there.`, "off");
         const duringFreeze = kind === "dream" && projectId !== undefined && !auto;
         if (this.store.openFreeze() && !duringFreeze) throw new WorkError("Close the freeze first.", "freeze_open");
         const mine = (id: number) => (projectId === undefined || id === projectId) && (!auto || auto.projects.includes(id));
@@ -257,6 +267,20 @@ export class WorkService {
         }
         if (!this.session) throw new WorkError("Timothy isn't working.", "nothing_to_do");
         this.stop();
+    }
+
+    /**
+     * The project's switch. Off, he leaves it alone: a build there is put away like Pause work,
+     * with no hold (it goes on once the project is on again), and a dream about it stops.
+     */
+    async switchProject(projectId: number, on: boolean): Promise<void> {
+        this.store.setProjectOff(projectId, !on);
+        if (!on) {
+            const build = this.store.runningBuild();
+            if (build?.projectId === projectId && this.builds.pause({ until: null, done: false })) this.session?.skip.add(projectId);
+            stopDream(projectId);
+        }
+        await this.relook?.();
     }
 
     private handBack(at: Date, shownMs: number): HandBack | null {
@@ -455,6 +479,7 @@ export class WorkService {
                     id: p.id,
                     name: p.name,
                     dreamable: dreamable.includes(p),
+                    off: p.off,
                     lastWorkAt: worked.at(-1) ?? null,
                     lastChangeAt: await this.lastChange(p),
                 };
@@ -492,7 +517,7 @@ export class WorkService {
             button,
             handBack: this.handBack(at, HAND_BACK_SHOWN_MS),
             parked: this.parked().map((b) => ({ buildId: b.id, proposalId: b.proposalId, projectId: b.projectId, project: name(b.projectId), title: this.store.getProposal(b.proposalId)?.title ?? "", hold: b.hold })),
-            oldChanges: this.aside?.questions() ?? [],
+            oldChanges: (this.aside?.questions() ?? []).filter((q) => !this.store.getProject(q.projectId)?.off),
             stashes: this.aside ? await this.aside.stashes() : [],
         };
     }

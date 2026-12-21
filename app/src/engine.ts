@@ -59,7 +59,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export type NewProject = { name: string; codeFolders: string[]; docFolders: string[]; people: string[] }
-export type Project = NewProject & { id: number; createdAt: string }
+// `off`: Timothy leaves it alone, no dreams and no builds
+export type Project = NewProject & { id: number; createdAt: string; off: boolean }
 
 export type DreamRun = {
   id: number
@@ -132,7 +133,8 @@ export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: Dre
 
 export type WorkKind = 'work' | 'dream'
 
-export type ProjectFacts = { id: number; name: string; dreamable: boolean; lastWorkAt: string | null; lastChangeAt: string | null }
+// `dreamable`: it has folders and is on
+export type ProjectFacts = { id: number; name: string; dreamable: boolean; off: boolean; lastWorkAt: string | null; lastChangeAt: string | null }
 
 export type Next =
   // `until` null: until you resume
@@ -230,6 +232,7 @@ export const engine = {
     request<{ settings: Setting[] }>(`/projects/${id}/settings`, put(path, value)).then((r) => r.settings),
   updateProject: (id: number, patch: Partial<NewProject>) => request<{ project: Project }>(`/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }).then((r) => r.project),
   deleteProject: (id: number) => request<{ deleted: boolean }>(`/projects/${id}`, { method: 'DELETE' }),
+  switchProject: (id: number, on: boolean) => request<{ project: Project; now: Now }>(`/projects/${id}/on`, { method: 'PUT', body: JSON.stringify({ on }) }),
   health: () => request<Health>('/health'),
   talk: (message: string) => request<TalkReply>('/talk', { method: 'POST', body: JSON.stringify({ message }) }),
   projects: () => request<{ projects: Project[] }>('/projects').then((r) => r.projects),

@@ -5,7 +5,8 @@ import { Presence, type Mood } from './ui/Presence'
 
 // Timothy in the middle, your projects around him. How far a project sits is how long
 // since he last worked on it; the one he works on now comes close, joined to him by a
-// line the work runs along. Quiet projects (nobody touched them for a week) look quiet.
+// line the work runs along. Quiet projects (nobody touched them for a week) look quiet,
+// and ones you switched off more so.
 
 const WIDTH = 640
 const HEIGHT = 300
@@ -41,6 +42,7 @@ export function placeProjects(projects: readonly ProjectFacts[], active: readonl
 }
 
 function subLabel(p: ProjectFacts, now: number): string {
+  if (p.off) return 'off'
   const quiet = days(p.lastChangeAt, now)
   if (quiet !== null && quiet >= QUIET_DAYS) return `quiet for ${quiet} days`
   const worked = days(p.lastWorkAt, now)
@@ -108,7 +110,8 @@ export function Orbit({
 
       {spots.map(({ project: p, x, y }) => {
         const on = active.includes(p.id)
-        const quiet = !on && (days(p.lastChangeAt, now) ?? 0) >= QUIET_DAYS
+        // Switched off looks like quiet, only more so
+        const quiet = !on && (p.off || (days(p.lastChangeAt, now) ?? 0) >= QUIET_DAYS)
         return (
           <Box
             key={p.id}
@@ -135,7 +138,7 @@ export function Orbit({
               {p.name.slice(0, 1).toUpperCase()}
             </Box>
             <Box sx={{ position: 'absolute', top: 28, left: -80, width: 160, textAlign: 'center', lineHeight: 1.35 }}>
-              <Typography noWrap sx={{ fontWeight: 550, fontSize: '0.78rem', color: quiet ? 'text.secondary' : 'text.primary' }}>
+              <Typography noWrap sx={{ fontWeight: 550, fontSize: '0.78rem', color: p.off && !on ? 'text.disabled' : quiet ? 'text.secondary' : 'text.primary' }}>
                 {p.name}
               </Typography>
               <Typography variant="body2" color="textSecondary" noWrap>

@@ -233,8 +233,9 @@ export class Scheduler {
                 const a = this.config.effective(p.id).auto;
                 const last = this.store.dreamRuns(p.id, 1)[0];
                 const dreamDueAt = p.codeFolders.length + p.docFolders.length === 0 ? null : last ? Date.parse(last.startedAt) + a.dreamEveryHours * HOUR : 0;
-                const base = { id: p.id, name: p.name, allowed: a.allowed, dreamDueAt };
-                if (!a.allowed) return { ...base, active: null, builds: 0 };
+                // Switched off: not even a candidate for later
+                const base = { id: p.id, name: p.name, allowed: a.allowed && !p.off, dreamDueAt };
+                if (!base.allowed) return { ...base, active: null, builds: 0 };
                 const signs = await this.probes.signs.of(p);
                 const items = queue.filter((q) => q.projectId === p.id);
                 // Old changes you said he may set aside don't keep him out

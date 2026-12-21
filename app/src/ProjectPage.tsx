@@ -5,10 +5,11 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { engine, type Build, type ProjectPage as Page, type Proposal } from './engine'
 import { IdeaRow } from './IdeaRow'
 import { setNow, useNow } from './now'
+import { switchProject, useProjects } from './projects'
 import { EmptyState } from './ui/EmptyState'
 import { Lyrics } from './ui/Lyrics'
 import { Presence, type Mood } from './ui/Presence'
-import { dreamFailedLine, kinds, timeAgo } from './voice'
+import { dreamFailedLine, kinds, OFF_DETAIL, offLine, timeAgo } from './voice'
 
 // A project as Timothy sees it: what he says about it, what he's doing in it right now,
 // the ideas waiting for you, what he built, and what was decided before.
@@ -63,6 +64,7 @@ export function ProjectPage() {
   const focus = Number(useSearchParams()[0].get('idea')) || null
   const navigate = useNavigate()
   const { now } = useNow()
+  const { projects } = useProjects()
   const [page, setPage] = useState<Page | null>(null)
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -116,6 +118,8 @@ export function ProjectPage() {
   const lastDream = dreams[0]
   const lastDone = dreams.find((d) => d.status === 'done')
   const facts = now.projects.find((p) => p.id === id)
+  // The sidebar's list knows a switch at once
+  const off = projects?.find((p) => p.id === id)?.off ?? project.off
   const canRead = project.codeFolders.length + project.docFolders.length > 0
   const busyElsewhere = !here && (now.session !== null || doing?.kind === 'building' || doing?.kind === 'dreaming')
   const elsewhere = doing?.kind === 'building' ? doing.project : doing?.kind === 'dreaming' ? doing.projects.join(' and ') : null
@@ -129,6 +133,9 @@ export function ProjectPage() {
   } else if (here && doing?.kind === 'dreaming') {
     line = `I'm reading ${project.name} for ideas.`
     detail = `Started ${timeAgo(doing.since)}.`
+  } else if (off) {
+    line = offLine(project.name)
+    detail = OFF_DETAIL
   } else if (!canRead) {
     line = 'Give me something to read.'
     detail = 'Add a code or document folder in Settings.'
@@ -189,6 +196,10 @@ export function ProjectPage() {
                   {now.session.stopping ? 'Stopping after this one' : 'Stop after this one'}
                 </Pill>
               )
+            ) : off ? (
+              <Pill disabled={busy} onClick={() => void run(() => switchProject(id, true))}>
+                Turn on
+              </Pill>
             ) : !canRead ? (
               <Pill onClick={() => navigate(`/projects/${id}/settings`)}>Add a folder</Pill>
             ) : (
@@ -196,7 +207,7 @@ export function ProjectPage() {
                 {lastDream?.status === 'failed' ? 'Try again' : `Dream about ${project.name}`}
               </Pill>
             )}
-            {busyElsewhere && elsewhere && <Typography color="textSecondary">I'm busy with {elsewhere} right now.</Typography>}
+            {busyElsewhere && elsewhere && !off && <Typography color="textSecondary">I'm busy with {elsewhere} right now.</Typography>}
           </Box>
           {error && (
             <Typography color="error" role="alert" sx={{ mt: 1.5 }}>

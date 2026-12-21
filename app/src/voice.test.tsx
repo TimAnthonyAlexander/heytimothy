@@ -5,7 +5,7 @@ import { speak } from './voice'
 const idle = (over: Partial<Now>): Now => ({
   doing: { kind: 'idle' },
   trail: [],
-  projects: [{ id: 1, name: 'Units', dreamable: true, lastWorkAt: null, lastChangeAt: null }],
+  projects: [{ id: 1, name: 'Units', dreamable: true, off: false, lastWorkAt: null, lastChangeAt: null }],
   session: null,
   nextFreezeAt: null,
   next: { kind: 'soon' },
@@ -54,5 +54,12 @@ describe('what he says', () => {
     )
     expect(s.line).toBe('Add weight is ready to build.')
     expect(s.covers).toBeUndefined()
+  })
+
+  test('a project you switched off is never suggested; with all of them off he says so', () => {
+    const units = { id: 1, name: 'Units', dreamable: false, off: true, lastWorkAt: null, lastChangeAt: null }
+    const s = speak(idle({ projects: [units, { id: 2, name: 'Ollie', dreamable: true, off: false, lastWorkAt: null, lastChangeAt: null }] }))
+    expect(s.act).toMatchObject({ kind: 'dream', projectId: 2 })
+    expect(speak(idle({ projects: [units] })).line).toBe('All your projects are off.')
   })
 })

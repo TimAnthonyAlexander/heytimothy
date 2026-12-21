@@ -112,6 +112,15 @@ export function speak(state: Now, at = Date.now()): Speech {
       // The one he'd look at first: the engine puts it first
       const next = state.projects.find((p) => p.dreamable)
       if (!next) {
+        const off = state.projects.filter((p) => p.off)
+        if (off.length > 0) {
+          return {
+            line: off.length === state.projects.length ? 'All your projects are off.' : `${names(off.map((p) => p.name))} ${off.length === 1 ? 'is' : 'are'} off.`,
+            detail: "Turn one on in the sidebar and I'll look at it.",
+            focus: null,
+            act: { kind: 'add', label: 'Add a project', quiet: true },
+          }
+        }
         return { line: 'Give me something to read.', detail: 'None of your projects has a folder yet.', focus: null, act: { kind: 'add', label: 'Add a project', quiet: false } }
       }
       const quiet = next.lastChangeAt ? daysSince(next.lastChangeAt, at) : null
@@ -276,8 +285,17 @@ export function failedLine(title: string, error: string | null): string {
 export function dreamFailedLine(project: string, error: string | null): string {
   if (error?.includes('turns without finishing')) return `I read ${project} but ran out of time before handing in my ideas.`
   if (error?.startsWith('The engine stopped')) return `My dream about ${project} stopped when the app closed.`
+  if (error?.startsWith('Stopped: you switched')) return `I stopped dreaming about ${project} when you switched it off.`
   return `My dream about ${project} failed. ${shortPath(error ?? '')}`.trim()
 }
+
+/** A project switched off, on its page */
+export const offLine = (project: string) => `Timothy leaves ${project} alone.`
+export const OFF_DETAIL = 'No dreams and no builds here until you turn it back on.'
+
+/** The project's switch in the sidebar: what it says (read out), and the hint under the pointer */
+export const switchLabel = (project: string) => `Timothy works on ${project}`
+export const switchHint = (project: string, off: boolean) => (off ? `Turn on: Timothy may dream and build in ${project} again` : `Turn off: Timothy leaves ${project} alone`)
 
 /** How long you need the project when you pause his build */
 export const NEED_CHOICES: { need: Need; label: string }[] = [
