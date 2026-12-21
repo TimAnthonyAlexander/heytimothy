@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Aside } from "./aside.ts";
 import { BuildService } from "./builds.ts";
 import { databaseFile, homeDir, settingsFile } from "./paths.ts";
+import { Logos } from "./logos.ts";
 import { keepAwake, readBattery } from "./power.ts";
 import { ReviewService } from "./reviews.ts";
 import { Scheduler } from "./schedule.ts";
@@ -35,6 +36,7 @@ work.usage = usage;
 const scheduler = new Scheduler(store, config, work, { battery: readBattery, signs: new Signs(store), usage }, aside);
 const summaries = new Summaries(store, config, (at, projectId) => work.paused(at) || overBudget(store, config, projectId, at));
 const reviews = new ReviewService(store, config, ye, work);
+const logos = new Logos();
 // Opens the freeze when it's due and closes one whose time ran out; changes you merged yourself
 // are answered and ones waiting past their hours approved; then Timothy may start on his own;
 // a project without a summary, or whose central files changed, gets one
@@ -54,7 +56,7 @@ const server = Bun.serve({
     port: Number(process.env.HEYTIMOTHY_PORT ?? 0),
     // Talk waits for a thinking model; Bun's default would cut it at 10 s (255 is its maximum).
     idleTimeout: 255,
-    fetch: (req) => handle(req, { config, store, freeze, builds, work, aside, summaries, reviews, token }),
+    fetch: (req) => handle(req, { config, store, freeze, builds, work, aside, summaries, reviews, logos, token }),
 });
 
 const shutdown = (): void => {

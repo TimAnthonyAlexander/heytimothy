@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react'
 import { Box, ButtonBase, Typography } from '@mui/material'
 import { keyframes } from '@emotion/react'
-import { useNavigate } from 'react-router'
+import { ChevronRight } from 'lucide-react'
+import { Link as RouterLink, useNavigate } from 'react-router'
 import { CreateProject } from './CreateProject'
+import { ProjectMark } from './ProjectMark'
+import { Pill } from './ui/Pill'
 import { engine, type Now } from './engine'
 import { IdeaRow } from './IdeaRow'
 import { refreshNow, setNow, useNow } from './now'
@@ -54,14 +57,64 @@ function Ask({ text, project, answers }: { text: string; project: string; answer
         </Box>
       </Typography>
       {answers.map((a) => (
-        <ButtonBase
-          key={a.label}
-          onClick={a.run}
-          sx={{ fontSize: '0.78rem', fontWeight: a.quiet ? 500 : 550, color: a.quiet ? 'text.secondary' : 'primary.main', px: 0.25, py: 0.5, borderRadius: 1, '&:hover': { color: a.quiet ? 'text.primary' : 'primary.dark' } }}
-        >
+        <Pill key={a.label} small tone={a.quiet ? 'gray' : 'tinted'} onClick={a.run}>
           {a.label}
-        </ButtonBase>
+        </Pill>
       ))}
+    </Box>
+  )
+}
+
+const ideaPath = (q: Now['queue'][number]) => `/projects/${q.proposal.projectId}?idea=${q.proposal.id}`
+
+const SHOWN = 3
+
+/** What's ready to build, under his line: one idea with what it does, or a few by name; each opens the idea */
+function ReadyCard({ ideas }: { ideas: Now['queue'] }) {
+  const row = { display: 'flex', alignItems: 'center', gap: 1.5, px: 2, textAlign: 'left', textDecoration: 'none', color: 'inherit', transition: 'background-color 150ms', '&:hover': { bgcolor: 'var(--ui-hover)' } } as const
+  const chevron = <ChevronRight size={16} aria-hidden style={{ flexShrink: 0, color: 'var(--mui-palette-text-secondary)' }} />
+  const card = { width: '100%', maxWidth: 480, borderRadius: '14px', bgcolor: 'var(--ui-hover)', overflow: 'hidden' } as const
+  if (ideas.length === 1) {
+    const q = ideas[0]!
+    return (
+      <Box sx={card}>
+        <Box component={RouterLink} to={ideaPath(q)} sx={{ ...row, py: 1.5 }}>
+          <ProjectMark id={q.proposal.projectId} name={q.project} size={32} />
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Typography sx={{ fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.35, textWrap: 'pretty' }}>{q.proposal.title}</Typography>
+            <Typography sx={{ mt: 0.25, fontSize: '0.8125rem', color: 'text.secondary', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+              {q.proposal.what}
+            </Typography>
+          </Box>
+          {chevron}
+        </Box>
+      </Box>
+    )
+  }
+  const shown = ideas.slice(0, SHOWN)
+  const several = new Set(ideas.map((q) => q.project)).size > 1
+  return (
+    <Box sx={card}>
+      {shown.map((q) => (
+        <Box key={q.proposal.id} component={RouterLink} to={ideaPath(q)} sx={{ ...row, py: 1.25, '& + &': { borderTop: '1px solid var(--ui-hairline)' } }}>
+          <ProjectMark id={q.proposal.projectId} name={q.project} size={20} />
+          <Typography noWrap title={q.proposal.title} sx={{ flex: 1, minWidth: 0, fontSize: '0.875rem', fontWeight: 550 }}>
+            {q.proposal.title}
+          </Typography>
+          {/* A long title gives way, the project's name doesn't */}
+          {several && (
+            <Typography noWrap sx={{ flexShrink: 0, maxWidth: 120, fontSize: '0.8125rem', color: 'text.secondary' }}>
+              {q.project}
+            </Typography>
+          )}
+          {chevron}
+        </Box>
+      ))}
+      {ideas.length > SHOWN && (
+        <Typography variant="body2" color="textSecondary" sx={{ px: 2, py: 1, borderTop: '1px solid var(--ui-hairline)', textAlign: 'left' }}>
+          and {ideas.length - SHOWN} more
+        </Typography>
+      )}
     </Box>
   )
 }
@@ -265,37 +318,32 @@ export function NowPage() {
   const planLine = usageLine(now.usage, now.next)
 
   return (
-    <Box sx={{ px: 5, pt: 4, pb: 8 }}>
-      <Box sx={{ maxWidth: 720, mx: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+    // What he says sits in the middle of the page; when he works next and the freeze stay at its foot
+    <Box sx={{ flex: '1 0 auto', display: 'flex', flexDirection: 'column', alignItems: 'center', px: { xs: 2.5, sm: 5 }, pt: 3, pb: 3 }}>
+      <Box sx={{ my: 'auto', width: '100%', maxWidth: 640, display: 'flex', flexDirection: 'column', alignItems: 'center', py: 2 }}>
         <Orbit projects={now.projects} active={active} focus={speech.focus} mood={mood} beat={now.trail[0]?.last} notes={notes} />
 
         {/* A new sentence settles in; the one you came to doesn't */}
-        <Box key={speech.line} sx={{ mt: 3, textAlign: 'center', animation: speech.line === firstLine.current ? 'none' : `${arrive} 420ms ${EASE_OUT}`, ...calm }}>
-          <Typography component="h1" sx={{ fontSize: '1.625rem', fontWeight: 650, lineHeight: 1.2, letterSpacing: '-0.02em' }}>
+        <Box
+          key={speech.line}
+          sx={{ mt: 2, width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', animation: speech.line === firstLine.current ? 'none' : `${arrive} 420ms ${EASE_OUT}`, ...calm }}
+        >
+          <Typography component="h1" sx={{ maxWidth: 560, fontSize: '1.625rem', fontWeight: 650, lineHeight: 1.2, letterSpacing: '-0.02em', textWrap: 'balance' }}>
             {speech.line}
           </Typography>
-          {speech.detail && <Typography sx={{ mt: 1, fontSize: '0.9375rem', color: 'text.secondary' }}>{speech.detail}</Typography>}
+          {speech.detail && <Typography sx={{ mt: 0.75, maxWidth: 520, fontSize: '0.9375rem', color: 'text.secondary', textWrap: 'pretty' }}>{speech.detail}</Typography>}
+          {speech.ideas && (
+            <Box sx={{ mt: 2.5, width: '100%', display: 'flex', justifyContent: 'center' }}>
+              <ReadyCard ideas={speech.ideas} />
+            </Box>
+          )}
         </Box>
 
-        <ButtonBase
-          disabled={busy || ('disabled' in act && !!act.disabled)}
-          onClick={() => press(act)}
-          sx={{
-            mt: 2.75,
-            height: 38,
-            px: 2.25,
-            borderRadius: 19,
-            fontSize: '0.875rem',
-            fontWeight: 550,
-            bgcolor: act.quiet ? 'color-mix(in srgb, var(--mui-palette-primary-main) 10%, transparent)' : 'primary.main',
-            color: act.quiet ? 'primary.main' : 'primary.contrastText',
-            transition: 'background-color 150ms',
-            '&:hover': { bgcolor: act.quiet ? 'color-mix(in srgb, var(--mui-palette-primary-main) 16%, transparent)' : 'primary.dark' },
-            '&.Mui-disabled': { opacity: 0.6 },
-          }}
-        >
-          {act.label}
-        </ButtonBase>
+        <Box sx={{ mt: speech.ideas ? 2.5 : 3 }}>
+          <Pill tone={act.quiet ? 'gray' : 'primary'} disabled={busy || ('disabled' in act && !!act.disabled)} onClick={() => press(act)}>
+            {act.label}
+          </Pill>
+        </Box>
         {now.doing.kind === 'building' && now.handBack?.phase !== 'putting_back' && (
           <Box sx={{ mt: 1.5 }}>
             <PauseWork busy={busy} run={(call) => void run(call)} />
@@ -308,7 +356,8 @@ export function NowPage() {
         )}
 
         {now.trail.length > 0 && (
-          <Box sx={{ mt: 4, width: '100%', maxWidth: 560 }}>
+          // The lyrics keep room for five steps above the newest, so little margin of their own
+          <Box sx={{ mt: 1.5, width: '100%', maxWidth: 560 }}>
             <Lyrics steps={now.trail} tally={now.tally} seen={firstStep.current} />
           </Box>
         )}
@@ -413,18 +462,18 @@ export function NowPage() {
             ))}
           </Box>
         )}
+      </Box>
 
-        <Box sx={{ mt: 6 }}>
-          <WhenLine now={now} busy={busy} run={(call) => void run(call)} />
-        </Box>
+      <Box component="footer" sx={{ pt: 5, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.75, textAlign: 'center' }}>
+        <WhenLine now={now} busy={busy} run={(call) => void run(call)} />
         {planLine && (
-          <Typography variant="body2" color="textSecondary" sx={{ mt: 1, fontSize: '0.75rem' }}>
+          <Typography variant="body2" color="textSecondary">
             {planLine}
           </Typography>
         )}
         {now.nextFreezeAt && (
-          <Typography variant="body2" color="textSecondary" sx={{ mt: 1 }}>
-            Your weekly freeze is <When iso={now.nextFreezeAt} />
+          <Typography variant="body2" color="textSecondary">
+            The weekly freeze opens <When iso={now.nextFreezeAt} />
           </Typography>
         )}
       </Box>

@@ -10,7 +10,7 @@ import { switchProject, useProjects } from './projects'
 import { TalkPanel } from './Talk'
 import { useIntroAsked } from './talkContext'
 import { itemSx } from './ui/item'
-import { Mark } from './ui/Mark'
+import { ProjectMark } from './ProjectMark'
 import { switchHint, switchLabel, weekLabel } from './voice'
 import { pastWeeks, useWeeks, weekPath } from './weeks'
 
@@ -159,7 +159,7 @@ function ProjectList() {
           {projects.map((p) => (
             <Box component="li" key={p.id} sx={{ position: 'relative', '&:hover .switch, & .switch.Mui-focusVisible': { opacity: 1 } }}>
               <Box component={NavLink} to={`/projects/${p.id}`} sx={{ ...itemSx, pr: 4, '& > span': { opacity: p.off ? 0.45 : 1, transition: 'opacity 150ms' } }}>
-                <Mark text={p.name} />
+                <ProjectMark id={p.id} name={p.name} />
                 <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {p.name}
                 </Box>
@@ -277,7 +277,7 @@ export function Shell() {
   useEffect(() => setDrawer(false), [pathname])
 
   return (
-    <Box sx={{ height: '100vh', display: 'flex', bgcolor: 'var(--ui-sidebar)', overflow: 'hidden' }}>
+    <Box sx={{ height: '100vh', display: 'flex', bgcolor: 'var(--ui-frame)', overflow: 'hidden' }}>
       {narrow ? (
         <Drawer open={drawer} onClose={() => setDrawer(false)} slotProps={{ paper: { sx: { width: SIDEBAR_WIDTH + 24, bgcolor: 'var(--ui-sidebar)', backgroundImage: 'none' } } }}>
           <Sidebar />
@@ -322,6 +322,8 @@ export function Shell() {
               bgcolor: 'background.default',
               border: '1px solid var(--ui-hairline)',
               borderRadius: '12px',
+              // On the window's glass the page floats a little above it
+              '.glass &': { boxShadow: '0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.05)' },
             }}
           >
             <Outlet />

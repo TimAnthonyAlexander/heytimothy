@@ -1,6 +1,5 @@
-import { Fragment, type ReactNode } from 'react'
-import { Box, Link } from '@mui/material'
-import { Link as RouterLink } from 'react-router'
+import type { ReactNode } from 'react'
+import { Box } from '@mui/material'
 import type { Need, Now, ReviewView, Schedule, Step, Tally, WeekListItem } from './engine'
 import { when, When } from './ui/When'
 
@@ -35,6 +34,8 @@ export type Act =
 export type Speech = {
   line: string
   detail?: ReactNode
+  // What's ready to build, shown as a card under his line
+  ideas?: Now['queue']
   // The project he talks about: his eye turns to it
   focus: number | null
   act: Act
@@ -92,22 +93,15 @@ export function speak(state: Now, at = Date.now()): Speech {
         }
       }
       if (ready.length > 0) {
+        // The line names the project, the card under it names the ideas: each said once
         const where = [...new Set(ready.map((q) => q.project))]
         const first = state.projects.find((p) => p.name === where[0])
-        const advice = `Start me when you're not working in ${names(where)}.`
         return {
-          line: ready.length === 1 ? `${ready[0]!.proposal.title} is ready to build.` : `${ready.length} things are ready to build.`,
-          detail:
-            ready.length === 1 ? (
-              advice
-            ) : (
-              <>
-                <ReadyList ready={ready} />
-                {advice}
-              </>
-            ),
+          line: ready.length === 1 ? `I can build this for ${names(where)}.` : `I can build ${count(ready.length, 'thing', 'things')} for ${names(where)}.`,
+          detail: ready.length === 1 ? "Best while you're not working in it." : "Best while you're not working in them.",
+          ideas: ready,
           focus: first?.id ?? null,
-          act: { kind: 'work', label: ready.length === 1 ? `Build ${ready[0]!.proposal.title}` : ready.length === 2 ? 'Build both' : `Build all ${ready.length}`, quiet: false },
+          act: { kind: 'work', label: ready.length === 1 ? 'Build it' : ready.length === 2 ? 'Build both' : `Build all ${ready.length}`, quiet: false },
         }
       }
       // What he'd build next waits behind your review: that's what he asks for
@@ -163,27 +157,6 @@ export function speak(state: Now, at = Date.now()): Speech {
   }
 }
 
-const READY_SHOWN = 3
-
-/** What's ready, by name, each a link to the idea on its project's page */
-function ReadyList({ ready }: { ready: Now['queue'] }) {
-  const shown = ready.slice(0, READY_SHOWN)
-  const rest = ready.length - shown.length
-  return (
-    <Box component="span" sx={{ display: 'block', mb: 0.5 }}>
-      {shown.map((q, i) => (
-        <Fragment key={q.proposal.id}>
-          {i > 0 && ' · '}
-          <Link component={RouterLink} to={`/projects/${q.proposal.projectId}?idea=${q.proposal.id}`} color="inherit" underline="hover" sx={{ '&:hover': { color: 'text.primary' } }}>
-            {q.proposal.title} in {q.project}
-          </Link>
-        </Fragment>
-      ))}
-      {rest > 0 && ` and ${rest} more`}
-    </Box>
-  )
-}
-
 /**
  * When he works next on his own, or what holds him back, in one quiet line. `working`: a build
  * or dream is running now (a pause lets it finish first).
@@ -204,7 +177,8 @@ export function whenLine(next: Now['next'], at = new Date(), working = false): R
     case 'paused': {
       // The pause lets what's running finish: say so, so it doesn't read as stopped now
       const paused = working ? 'Finishing this one, then paused' : 'Paused'
-      if (next.until === null) return `${paused} until you resume`
+      // Resume sits right after it, so "until you resume" would say it twice
+      if (next.until === null) return paused
       if (new Date(next.until).getTime() === new Date(at).setHours(24, 0, 0, 0)) return `${paused} for the rest of today`
       return (
         <>

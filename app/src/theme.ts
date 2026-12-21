@@ -25,6 +25,8 @@ const tokens = {
   light: {
     // The sidebar, a shade off the white content
     '--ui-sidebar': '#f7f7f7',
+    // The frame around the page: the sidebar's color, or a light veil over the window's glass (index.html)
+    '--ui-frame': 'var(--ui-sidebar)',
     '--ui-hairline': 'rgba(0, 0, 0, 0.07)',
     // Under the pointer, and the selected item (neutral: the accent is for actions and alerts)
     '--ui-hover': 'rgba(0, 0, 0, 0.04)',
@@ -40,6 +42,7 @@ const tokens = {
   },
   dark: {
     '--ui-sidebar': '#181818',
+    '--ui-frame': 'var(--ui-sidebar)',
     '--ui-hairline': 'rgba(255, 255, 255, 0.08)',
     '--ui-hover': 'rgba(255, 255, 255, 0.05)',
     '--ui-selected': 'rgba(255, 255, 255, 0.085)',
@@ -108,6 +111,11 @@ export const theme = createTheme({
       styleOverrides: {
         ':root': tokens.light,
         ':root.dark': tokens.dark,
+        // In the Mac app the window is Liquid Glass (tauri.conf.json): the frame lets it through,
+        // with a veil of the sidebar's color so its words stay readable over any wallpaper
+        ':root.glass': { '--ui-frame': 'rgba(247, 247, 247, 0.5)' },
+        ':root.glass.dark': { '--ui-frame': 'rgba(24, 24, 24, 0.45)' },
+        ':root.glass body': { backgroundColor: 'transparent' },
         body: { WebkitFontSmoothing: 'antialiased' },
         // Links and native controls; MUI buttons get the same ring through MuiButtonBase
         ':focus-visible': FOCUS_RING,

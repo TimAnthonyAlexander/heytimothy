@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { CssBaseline, ThemeProvider } from '@mui/material'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import { createHashRouter, Navigate, RouterProvider } from 'react-router'
 import { IdeasPage } from './IdeasPage'
 import { NowPage } from './NowPage'
@@ -49,6 +50,23 @@ const router = createHashRouter([
     ],
   },
 ])
+
+// The window's glass takes the Mac's light or dark look unless told otherwise; the app has its own
+// (class "dark" on <html>), so the window follows the app, also when it changes
+if (document.documentElement.classList.contains('glass')) {
+  const root = document.documentElement
+  let said: string | null = null
+  const follow = () => {
+    const look = root.classList.contains('dark') ? 'dark' : 'light'
+    if (look === said) return
+    said = look
+    void getCurrentWindow()
+      .setTheme(look)
+      .catch(() => {})
+  }
+  follow()
+  new MutationObserver(follow).observe(root, { attributes: true, attributeFilter: ['class'] })
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

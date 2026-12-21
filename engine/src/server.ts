@@ -11,13 +11,14 @@ import { SettingsError, type SettingsService } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
 import type { Summaries } from "./summaries.ts";
 import { introLater } from "./intro.ts";
+import type { Logos } from "./logos.ts";
 import { answerSchedule, conversation, startIntro, talk as talkTo, TalkError, undoAction, type Looking } from "./talk.ts";
 import { usageReport } from "./usage.ts";
 import { ReviewError, type ReviewService } from "./reviews.ts";
 import { listWeeks, presentation, week as weekView } from "./weeks.ts";
 import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
-export const ENGINE_VERSION = "0.11.0";
+export const ENGINE_VERSION = "0.12.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server; one
 // more (HEYTIMOTHY_ORIGIN) for a second dev server on another port, next to the running app.
@@ -32,6 +33,7 @@ export interface EngineDeps {
     readonly aside: Aside;
     readonly summaries: Summaries;
     readonly reviews: ReviewService;
+    readonly logos: Logos;
     readonly token: string;
 }
 
@@ -264,11 +266,16 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
     }
 
     if (pathname === "/projects") {
-        if (m === "GET") return json(req, 200, { projects: deps.store.listProjects() });
+        // Each with its logo's version (null: none found), for the app to ask for the file
+        if (m === "GET") {
+            const projects = deps.store.listProjects();
+            const logos = await Promise.all(projects.map((p) => deps.logos.of(p).catch(() => null)));
+            return json(req, 200, { projects: projects.map((p, i) => ({ ...p, logo: logos[i]?.version ?? null })) });
+        }
         if (m === "POST") return json(req, 201, { project: deps.store.createProject(await parseProject(await readBody(req))) });
     }
 
-    const pm = pathname.match(/^\/projects\/(\d+)(?:\/(dreams|settings|changes|on|notes))?$/);
+    const pm = pathname.match(/^\/projects\/(\d+)(?:\/(dreams|settings|changes|on|notes|logo))?$/);
     if (!pm) return json(req, 404, { error: "not_found" });
     const id = Number(pm[1]);
     const project = deps.store.getProject(id);
@@ -320,6 +327,13 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
             if (typeof on !== "boolean") throw new BadRequest("on_invalid");
             await deps.work.switchProject(id, on);
             return json(req, 200, { project: deps.store.getProject(id), now: await deps.work.now() });
+        }
+        case "GET logo": {
+            const logo = await deps.logos.of(project).catch(() => null);
+            const file = logo && Bun.file(logo.path);
+            if (!logo || !file || !(await file.exists())) return json(req, 404, { error: "no_logo" });
+            // The app asks with the version in the address, so a changed logo is a new address
+            return new Response(file, { headers: { "content-type": logo.type, "cache-control": "private, max-age=31536000, immutable", ...corsHeaders(req) } });
         }
         case "GET settings":
             return json(req, 200, { settings: deps.config.describe(id), sections: SECTIONS });

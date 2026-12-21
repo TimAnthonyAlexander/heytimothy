@@ -22,6 +22,7 @@ import {
   weekRows,
   whenLine,
 } from './voice'
+import { when } from './ui/When'
 
 describe('your plan', () => {
   // Monday 21 December 2026, noon
@@ -73,8 +74,9 @@ describe('your plan', () => {
     expect(whenLine({ kind: 'working', auto: false, hoursAt: t(21, 22) }, at)).toBe(`You started me. After this, back to my hours (next: ${time(t(21, 22))})`)
     expect(whenLine({ kind: 'working', auto: false, hoursAt: null }, at)).toBe('You started me. After this, back to working on my own')
     expect(whenLine({ kind: 'working', auto: true, hoursAt: null }, at)).toBe('Working on my own')
-    expect(whenLine({ kind: 'paused', until: null }, at, true)).toBe('Finishing this one, then paused until you resume')
-    expect(whenLine({ kind: 'paused', until: null }, at)).toBe('Paused until you resume')
+    // Resume follows the line, so it doesn't say "until you resume" too
+    expect(whenLine({ kind: 'paused', until: null }, at, true)).toBe('Finishing this one, then paused')
+    expect(whenLine({ kind: 'paused', until: null }, at)).toBe('Paused')
     expect(whenLine({ kind: 'paused', until: t(22, 0) }, at, true)).toBe('Finishing this one, then paused for the rest of today')
     expect(text(whenLine({ kind: 'paused', until: t(22, 9) }, at, true))).toBe(`Finishing this one, then paused until tomorrow at ${time(t(22, 9))}`)
     expect(whenLine({ kind: 'freeze' }, at)).toBe("I'll work on my own again after the freeze")
@@ -214,8 +216,37 @@ describe('what he says', () => {
         parked: [{ buildId: 7, proposalId: 2, projectId: 1, project: 'Units', title: 'Reject bad values', hold: { until: null, done: true } }],
       }),
     )
-    expect(s.line).toBe('Add weight is ready to build.')
+    expect(s.line).toBe('I can build this for Units.')
+    expect(s.ideas?.map((q) => q.proposal.title)).toEqual(['Add weight'])
     expect(s.covers).toBeUndefined()
+  })
+
+  test("what's ready: the line names the project, the card the ideas, the button neither", () => {
+    const one = speak(idle({ queue: [{ proposal: proposal(3, 'Unpaid-order stock timeout, per-seller setting (default one week)'), project: 'BuyAllBricks', blocked: null }] }))
+    expect(one.line).toBe('I can build this for BuyAllBricks.')
+    expect(one.detail).toBe("Best while you're not working in it.")
+    expect(one.act).toMatchObject({ kind: 'work', label: 'Build it' })
+    const three = speak(
+      idle({
+        queue: [
+          { proposal: proposal(3, 'A'), project: 'BuyAllBricks', blocked: null },
+          { proposal: proposal(4, 'B'), project: 'Lairner', blocked: null },
+          { proposal: proposal(5, 'C'), project: 'Lairner', blocked: null },
+        ],
+      }),
+    )
+    expect(three.line).toBe('I can build 3 things for BuyAllBricks and Lairner.')
+    expect(three.act).toMatchObject({ label: 'Build all 3' })
+  })
+
+  test('within the coming week the weekday is enough; next week the date comes along', () => {
+    const at = new Date(2026, 11, 21, 23, 57)
+    const sunday = new Date(2026, 11, 27, 18, 0)
+    const time = sunday.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+    expect(when(sunday.toISOString(), at)).toEqual({ phrase: `Sunday at ${time}`, date: null })
+    const next = new Date(2026, 11, 22, 9, 0)
+    expect(when(new Date(2027, 0, 3, 18, 0).toISOString(), next).phrase).toBe(`next Sunday at ${time}`)
+    expect(when(new Date(2027, 0, 3, 18, 0).toISOString(), next).date).not.toBeNull()
   })
 
   test('a project you switched off is never suggested; with all of them off he says so', () => {

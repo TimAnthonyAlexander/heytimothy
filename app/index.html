@@ -6,7 +6,9 @@
     <title>Hey Timothy</title>
     <!-- Apply a saved dark choice before the first paint (no light flash); key = MODE_STORAGE_KEY in theme.ts -->
     <script>try { if (localStorage.getItem('ui-mode') === 'dark') document.documentElement.classList.add('dark') } catch (e) {}</script>
-    <style>:root.dark { color-scheme: dark; background: #121212; }</style>
+    <!-- The Mac app's window is Liquid Glass (tauri.conf.json): the page leaves its background to it -->
+    <script>if (window.isTauri && /Macintosh/.test(navigator.userAgent)) document.documentElement.classList.add('glass')</script>
+    <style>:root.dark { color-scheme: dark; background: #121212; } :root.glass { background: transparent; }</style>
   </head>
 
   <body>

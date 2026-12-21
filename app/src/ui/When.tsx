@@ -25,7 +25,8 @@ export function when(iso: string, now = new Date()): { phrase: string; date: str
   if (days === 0) return { phrase: `today ${at}`, date: null }
   if (days === 1) return { phrase: `tomorrow ${at}`, date: null }
   if (days === -1) return { phrase: `yesterday ${at}`, date: null }
-  if (days > 1 && days < 7) return { phrase: `${weekday} ${at}`, date: dateOf(d) }
+  // Within the coming week the weekday can't be misread: no date beside it
+  if (days > 1 && days < 7) return { phrase: `${weekday} ${at}`, date: null }
   if (days >= 7 && days < 14) return { phrase: `next ${weekday} ${at}`, date: dateOf(d) }
   return { phrase: `on ${dateOf(d)} ${at}`, date: null }
 }

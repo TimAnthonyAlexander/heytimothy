@@ -61,6 +61,14 @@ function connect(): Promise<Connection> {
   return connection
 }
 
+/** A project's logo as an address an <img> can show (the engine wants its token, which <img> can't send) */
+export async function logoUrl(projectId: number, version: string): Promise<string> {
+  const { url, token } = await connect()
+  const res = await fetch(`${url}/projects/${projectId}/logo?v=${encodeURIComponent(version)}`, { headers: { authorization: `Bearer ${token}` } })
+  if (!res.ok) throw new EngineError(`The engine answered ${res.status}.`)
+  return URL.createObjectURL(await res.blob())
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { url, token } = await connect()
   let res: Response
@@ -79,7 +87,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export type NewProject = { name: string; codeFolders: string[]; docFolders: string[]; people: string[] }
 // `off`: Timothy leaves it alone, no dreams and no builds
-export type Project = NewProject & { id: number; createdAt: string; off: boolean }
+// `logo`: its logo's version, null when none was found (only the project list carries it)
+export type Project = NewProject & { id: number; createdAt: string; off: boolean; logo?: string | null }
 
 export type DreamRun = {
   id: number

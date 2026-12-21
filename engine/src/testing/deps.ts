@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Aside } from "../aside.ts";
 import { BuildService } from "../builds.ts";
 import { FreezeService } from "../freeze.ts";
+import { Logos } from "../logos.ts";
 import { ReviewService } from "../reviews.ts";
 import type { EngineDeps } from "../server.ts";
 import { SettingsService } from "../settings.ts";
@@ -35,5 +36,5 @@ export function testDeps(
     const reviews = new ReviewService(store, config, ye, work);
     // Summaries are held as if paused, so other tests' scripted model replies aren't used up by
     // one; summaries.test.ts makes its own
-    return { store, config, freeze, builds, aside, work, reviews, summaries: new Summaries(store, config, () => true), token, settingsFile };
+    return { store, config, freeze, builds, aside, work, reviews, summaries: new Summaries(store, config, () => true), logos: new Logos(), token, settingsFile };
 }

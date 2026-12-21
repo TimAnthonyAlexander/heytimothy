@@ -7,7 +7,7 @@ import { refreshNow } from './now'
 import { useOnChange } from './talkContext'
 import { TextInput } from './ui/fields'
 import { Markdown } from './ui/Markdown'
-import { Mark } from './ui/Mark'
+import { ProjectMark } from './ProjectMark'
 import { Presence } from './ui/Presence'
 import { approveSaid, autoLine, reviewStateSaid, timeAgo } from './voice'
 
@@ -229,7 +229,7 @@ export function ReviewsPage() {
         {projects.map(([id, name]) => (
           <Box key={id} component="section" sx={{ mt: 6 }}>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, mb: 0.5 }}>
-              <Mark text={name} />
+              <ProjectMark id={id} name={name} />
               <Link component={RouterLink} to={`/projects/${id}`} color="inherit" underline="hover" sx={{ fontSize: '0.9375rem', fontWeight: 600 }}>
                 {name}
               </Link>

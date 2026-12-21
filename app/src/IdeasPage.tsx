@@ -5,7 +5,7 @@ import { engine, type Bar, type Decision, type FreezeOverview, type Proposal } f
 import { Answer, IdeaRow, KIND } from './IdeaRow'
 import { useIdeaInView, useOnChange } from './talkContext'
 import { QuietSelect, TextInput } from './ui/fields'
-import { Mark } from './ui/Mark'
+import { ProjectMark } from './ProjectMark'
 import { Presence } from './ui/Presence'
 import { When } from './ui/When'
 
@@ -170,7 +170,7 @@ function Card({
   return (
     <Box sx={{ animation: `${arrive} 460ms ${EASE_OUT}`, ...calm }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'text.secondary', fontSize: '0.8125rem' }}>
-        <Mark text={project} />
+        <ProjectMark id={p.projectId} name={project} />
         {project}
         <Box component="span" sx={{ color: 'text.disabled' }}>
           {KIND[p.kind]} · {p.size}
@@ -410,7 +410,7 @@ export function IdeasPage() {
             </Typography>
             {data.projects.map(({ project, bar }) => (
               <Box key={project.id} sx={{ display: 'flex', alignItems: 'center', gap: 1.25, py: 1, borderTop: '1px solid var(--ui-hairline)' }}>
-                <Mark text={project.name} />
+                <ProjectMark id={project.id} name={project.name} />
                 <Typography sx={{ flex: 1, minWidth: 0 }} noWrap>
                   {project.name}
                 </Typography>
