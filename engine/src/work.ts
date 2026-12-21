@@ -2,15 +2,39 @@
 // about every project, one after another. Stop lets the current one finish, then ends.
 // Nothing new starts while a freeze is open. A pause holds back automatic starts until a time.
 // The scheduler (schedule.ts) starts sessions on his own; the buttons ignore all of it.
-import { BuildError, type BuildService } from "./builds.ts";
+// Pause work puts a build away and parks it until you're done with the project.
+import type { Aside, OldChanges, StashView } from "./aside.ts";
+import { BuildError, type BuildService, type HandBack } from "./builds.ts";
 import { DreamError, dreamSettled, startDream } from "./dreams.ts";
 import type { FreezeService } from "./freeze.ts";
 import type { SettingsService } from "./settings.ts";
 import { lastActivity, repoRoot } from "./git.ts";
-import type { Build, Project, Proposal, Store } from "./store.ts";
+import type { Build, Hold, Project, Proposal, Store } from "./store.ts";
 import { recentSteps, trailKey, type Step } from "./trail.ts";
 
 export type WorkKind = "work" | "dream";
+
+/** How long you need the project when you pause his build: "until I'm done" ends when the signs say you left */
+export type Need = "15m" | "1h" | "today" | "done";
+export const NEEDS: readonly Need[] = ["15m", "1h", "today", "done"];
+
+export function holdFor(need: Need, at: Date): Hold {
+    if (need === "done") return { until: null, done: true };
+    const until = new Date(at);
+    if (need === "today") until.setHours(24, 0, 0, 0);
+    else until.setTime(at.getTime() + (need === "15m" ? 15 : 60) * 60_000);
+    return { until: until.toISOString(), done: false };
+}
+
+/** What the menu bar item and the widget need to know, cheaply */
+export interface Presence {
+    readonly working: boolean;
+    readonly line: string | null;
+    // What Pause does now: put a build away, or stop a dream; null when there's nothing to pause
+    readonly pause: "build" | "dream" | null;
+    // The widget setting
+    readonly widget: boolean;
+}
 
 export class WorkError extends Error {
     constructor(
@@ -28,6 +52,8 @@ interface Session {
     readonly duringFreeze: boolean;
     // Proposals this session already built or tried
     readonly tried: Set<number>;
+    // Projects you paused him in: he moves on to others
+    readonly skip: Set<number>;
     // Started by Timothy on his own
     readonly auto: AutoStart | null;
 }
@@ -106,7 +132,19 @@ export interface Now {
         readonly builds: readonly { readonly build: Build; readonly project: string; readonly title: string }[];
     };
     readonly button: { readonly action: WorkKind | "stop"; readonly count: number; readonly disabled: string | null };
+    // A paused build being put away, then "it's yours" for a while
+    readonly handBack: HandBack | null;
+    // Builds you paused, waiting for the time you needed to be over
+    readonly parked: readonly { readonly buildId: number; readonly projectId: number; readonly project: string; readonly title: string; readonly hold: Hold }[];
+    // Old uncommitted changes he asks you about
+    readonly oldChanges: readonly OldChanges[];
+    // Your changes set aside by a build, until you say put back or keep aside
+    readonly stashes: readonly StashView[];
 }
+
+// How long "lairner is yours" stays: on the Now page, and in the widget before it goes
+const HAND_BACK_SHOWN_MS = 10 * 60_000;
+const HAND_BACK_WIDGET_MS = 8_000;
 
 // Checking a repo spawns git; the Now page asks every second while Timothy works
 const CHECK_TTL_MS = 15_000;
@@ -133,18 +171,28 @@ export class WorkService {
         private readonly builds: BuildService,
         // Holds the Mac awake while a session runs; returns the release
         private readonly keepAwake: () => () => void = () => () => {},
+        private readonly aside: Aside | null = null,
     ) {}
 
-    /** Go'd proposals waiting for a build, oldest Go first */
+    /** Go'd proposals waiting for a build: paused builds first (oldest pause first), then oldest Go first */
     queue(): Proposal[] {
         const latest = new Map(this.store.latestBuilds().map((b) => [b.proposalId, b]));
-        return this.store
-            .proposalsWithStatus(["go"])
+        const go = this.store.proposalsWithStatus(["go"]);
+        const pausedAt = (p: Proposal) => latest.get(p.id)!.finishedAt ?? "";
+        const parked = go.filter((p) => latest.get(p.id)?.status === "paused").sort((a, b) => pausedAt(a).localeCompare(pausedAt(b)));
+        const waiting = go
             .filter((p) => {
                 const b = latest.get(p.id);
                 return !b || (b.status === "failed" && b.requeued);
             })
             .sort((a, b) => (a.decidedAt ?? "").localeCompare(b.decidedAt ?? "") || a.id - b.id);
+        return [...parked, ...waiting];
+    }
+
+    /** Paused builds, each with how long you need its project */
+    parked(): Build[] {
+        const go = new Set(this.store.proposalsWithStatus(["go"]).map((p) => p.id));
+        return this.store.latestBuilds().filter((b) => b.status === "paused" && go.has(b.proposalId));
     }
 
     /** Projects Timothy can dream about, the one dreamt about longest ago first */
@@ -170,7 +218,7 @@ export class WorkService {
         // Checked again for real when its turn comes
         this.checked.clear();
 
-        const session: Session = { kind, stopping: false, duringFreeze, tried: new Set(), auto: auto ?? null };
+        const session: Session = { kind, stopping: false, duringFreeze, tried: new Set(), skip: new Set(), auto: auto ?? null };
         this.session = session;
         const release = this.keepAwake();
         this.running = (kind === "work" ? this.work(session, mine) : this.dream(session, dreams))
@@ -191,6 +239,45 @@ export class WorkService {
     /** Lets the current build or dream finish, then ends the session */
     stop(): void {
         if (this.session) this.session.stopping = true;
+    }
+
+    /**
+     * Pause work: a build stops, Ye puts its work away, and it's parked until the time you
+     * need is over; the session goes on elsewhere. A dream just stops like Stop (they're short).
+     */
+    pauseWork(need: Need, at = new Date()): void {
+        const build = this.store.runningBuild();
+        if (build) {
+            // Already being put away: nothing more to do
+            if (this.builds.pause(holdFor(need, at))) this.session?.skip.add(build.projectId);
+            return;
+        }
+        if (!this.session) throw new WorkError("Timothy isn't working.", "nothing_to_do");
+        this.stop();
+    }
+
+    private handBack(at: Date, shownMs: number): HandBack | null {
+        const hb = this.builds.handBack;
+        return hb && (hb.phase === "putting_back" || at.getTime() - Date.parse(hb.at) < shownMs) ? hb : null;
+    }
+
+    /** For the menu bar item and the widget: whether he works, and his few words on it */
+    presence(at = new Date()): Presence {
+        const widget = this.config.effective().widget.enabled;
+        const name = (id: number) => this.store.getProject(id)?.name ?? "";
+        const hb = this.handBack(at, HAND_BACK_WIDGET_MS);
+        const build = this.store.runningBuild();
+        const dreams = this.store.runningDreams();
+        const s = this.session;
+        if (hb?.phase === "putting_back") return { working: true, line: `Putting ${hb.project} back…`, pause: null, widget };
+        if (build) return { working: true, line: `Working on ${name(build.projectId)}`, pause: "build", widget };
+        if (dreams.length) {
+            const names = dreams.map((d) => name(d.projectId));
+            return { working: true, line: `Dreaming about ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`, pause: s && !s.stopping ? "dream" : null, widget };
+        }
+        if (hb) return { working: true, line: `${hb.project} is yours.`, pause: null, widget };
+        if (s) return { working: true, line: "Getting ready", pause: null, widget };
+        return { working: false, line: null, pause: null, widget };
     }
 
     /**
@@ -235,7 +322,7 @@ export class WorkService {
 
     private async work(s: Session, mine: (projectId: number) => boolean): Promise<void> {
         while (this.goOn(s)) {
-            const next = this.queue().find((p) => !s.tried.has(p.id) && mine(p.projectId));
+            const next = this.queue().find((p) => !s.tried.has(p.id) && !s.skip.has(p.projectId) && mine(p.projectId));
             if (!next) return;
             s.tried.add(next.id);
             const verdict = await this.pass(s, next.projectId);
@@ -268,6 +355,11 @@ export class WorkService {
             }
             await dreamSettled(project.id);
         }
+    }
+
+    /** Something changed what may be built (an answer about old changes): check again */
+    recheck(): void {
+        this.checked.clear();
     }
 
     /** Why a queued proposal can't be built now, or null; cached briefly */
@@ -394,6 +486,10 @@ export class WorkService {
             urgent,
             results,
             button,
+            handBack: this.handBack(at, HAND_BACK_SHOWN_MS),
+            parked: this.parked().map((b) => ({ buildId: b.id, projectId: b.projectId, project: name(b.projectId), title: this.store.getProposal(b.proposalId)?.title ?? "", hold: b.hold })),
+            oldChanges: this.aside?.questions() ?? [],
+            stashes: this.aside ? await this.aside.stashes() : [],
         };
     }
 

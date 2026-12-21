@@ -3,6 +3,7 @@ import { Box, ButtonBase, Typography } from '@mui/material'
 import { keyframes } from '@emotion/react'
 import { engine, type Build, type Decision, type Proposal } from './engine'
 import { TextInput } from './ui/fields'
+import { heldLine } from './voice'
 
 // One idea, the same everywhere (Now, the freeze, a project): what it is, and your answer
 // right there. Change sends your words to Timothy, who reworks the idea itself.
@@ -49,6 +50,8 @@ function BuildLine({ build, onRetry }: { build: Build; onRetry: () => void }) {
   const commits = build.branches.reduce((n, b) => n + b.commits, 0)
   const branch = build.branches[0]?.branch ?? build.branch
   if (build.status === 'running') return <Typography sx={{ fontSize: '0.78rem', color: 'primary.main', mt: 0.75 }}>I'm building this now, on {build.branch}.</Typography>
+  if (build.status === 'paused')
+    return <Typography sx={{ fontSize: '0.78rem', color: 'text.secondary', mt: 0.75 }}>Paused, with my work so far on {build.branch}. {heldLine(build.hold)}</Typography>
   if (build.status === 'failed')
     return (
       <Box sx={{ mt: 0.75, display: 'flex', alignItems: 'center', gap: 1 }}>

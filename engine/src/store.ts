@@ -110,6 +110,46 @@ const MIGRATIONS: readonly string[] = [
     // Started by Timothy on his own, not by you
     `ALTER TABLE build ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE dream_run ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;`,
+    // A build you paused is parked ('paused') until the time you needed is over; your
+    // old changes that a build set aside, until you say put them back or keep them aside
+    `CREATE TABLE build_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        proposal_id INTEGER NOT NULL REFERENCES proposal(id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+        branch TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed', 'paused')),
+        started_at TEXT NOT NULL,
+        finished_at TEXT,
+        error TEXT,
+        summary TEXT,
+        branches TEXT NOT NULL DEFAULT '[]',
+        problems TEXT NOT NULL DEFAULT '[]',
+        model TEXT NOT NULL,
+        ye_session TEXT,
+        turns INTEGER NOT NULL DEFAULT 0,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        requeued INTEGER NOT NULL DEFAULT 0,
+        auto INTEGER NOT NULL DEFAULT 0,
+        hold_until TEXT,
+        hold_done INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO build_new (id, proposal_id, project_id, branch, status, started_at, finished_at, error, summary, branches, problems, model, ye_session, turns, input_tokens, output_tokens, requeued, auto)
+        SELECT id, proposal_id, project_id, branch, status, started_at, finished_at, error, summary, branches, problems, model, ye_session, turns, input_tokens, output_tokens, requeued, auto FROM build;
+    DROP TABLE build;
+    ALTER TABLE build_new RENAME TO build;
+    CREATE TABLE stash (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+        build_id INTEGER REFERENCES build(id) ON DELETE SET NULL,
+        repo TEXT NOT NULL,
+        sha TEXT NOT NULL,
+        message TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'aside' CHECK (state IN ('aside', 'kept', 'back', 'conflict', 'gone')),
+        error TEXT
+    );`,
 ];
 
 export type ProposalKind = "fix" | "feature" | "business";
@@ -193,9 +233,32 @@ export interface BuiltBranch {
     readonly existed: boolean;
 }
 
+/** How long you need a project after pausing his build there: until a time, or until you're done in it */
+export interface Hold {
+    readonly until: string | null;
+    readonly done: boolean;
+}
+
+/** Your uncommitted changes a build set aside with git stash */
+export interface Stash {
+    readonly id: number;
+    readonly projectId: number;
+    readonly buildId: number | null;
+    readonly repo: string;
+    // The stash's commit: which entry it is, wherever it moved in the list
+    readonly sha: string;
+    readonly message: string;
+    // The branch you were on, where they go back
+    readonly branch: string;
+    readonly createdAt: string;
+    readonly state: "aside" | "kept" | "back" | "conflict" | "gone";
+    readonly error: string | null;
+}
+
 export interface Build extends NewBuild {
     readonly id: number;
-    readonly status: "running" | "done" | "failed";
+    // paused: parked until `hold` is over, then it continues
+    readonly status: "running" | "done" | "failed" | "paused";
     readonly startedAt: string;
     readonly finishedAt: string | null;
     readonly error: string | null;
@@ -209,6 +272,7 @@ export interface Build extends NewBuild {
     readonly inputTokens: number;
     readonly outputTokens: number;
     readonly requeued: boolean;
+    readonly hold: Hold;
 }
 
 export interface BuildResult {
@@ -242,6 +306,20 @@ const toBuild = (r: Record<string, unknown>): Build => ({
     outputTokens: r.output_tokens as number,
     requeued: r.requeued === 1,
     auto: r.auto === 1,
+    hold: { until: (r.hold_until as string | null) ?? null, done: r.hold_done === 1 },
+});
+
+const toStash = (r: Record<string, unknown>): Stash => ({
+    id: r.id as number,
+    projectId: r.project_id as number,
+    buildId: (r.build_id as number | null) ?? null,
+    repo: r.repo as string,
+    sha: r.sha as string,
+    message: r.message as string,
+    branch: r.branch as string,
+    createdAt: r.created_at as string,
+    state: r.state as Stash["state"],
+    error: (r.error as string | null) ?? null,
 });
 
 const now = (): string => new Date().toISOString();
@@ -573,14 +651,26 @@ export class Store {
     }
 
     finishBuild(id: number, r: BuildResult): Build {
+        return this.endBuild(id, r.ok ? "done" : "failed", r, null);
+    }
+
+    /** Paused: parked with Ye's session until `hold` is over */
+    parkBuild(id: number, r: BuildResult, hold: Hold): Build {
+        return this.endBuild(id, "paused", r, hold);
+    }
+
+    private endBuild(id: number, status: Build["status"], r: BuildResult, hold: Hold | null): Build {
         this.db
             .query(
                 `UPDATE build SET status = $status, finished_at = $at, error = $error, summary = $summary, branches = $branches,
-                 problems = $problems, ye_session = $session, turns = $turns, input_tokens = $input, output_tokens = $output WHERE id = $id`,
+                 problems = $problems, ye_session = $session, turns = $turns, input_tokens = $input, output_tokens = $output,
+                 hold_until = $holdUntil, hold_done = $holdDone WHERE id = $id`,
             )
             .run({
                 id,
-                status: r.ok ? "done" : "failed",
+                status,
+                holdUntil: hold?.until ?? null,
+                holdDone: hold?.done ? 1 : 0,
                 at: now(),
                 error: r.error ?? null,
                 summary: r.summary ?? null,
@@ -619,6 +709,35 @@ export class Store {
     /** Each proposal's newest build */
     latestBuilds(): Build[] {
         return (this.db.query("SELECT * FROM build WHERE id IN (SELECT MAX(id) FROM build GROUP BY proposal_id) ORDER BY id").all() as Record<string, unknown>[]).map(toBuild);
+    }
+
+    latestBuild(proposalId: number): Build | null {
+        const row = this.db.query("SELECT * FROM build WHERE proposal_id = $proposalId ORDER BY id DESC LIMIT 1").get({ proposalId }) as Record<string, unknown> | null;
+        return row ? toBuild(row) : null;
+    }
+
+    addStash(s: Omit<Stash, "id" | "createdAt" | "state" | "error">): Stash {
+        const { id } = this.db
+            .query(
+                `INSERT INTO stash (project_id, build_id, repo, sha, message, branch, created_at)
+                 VALUES ($projectId, $buildId, $repo, $sha, $message, $branch, $at) RETURNING id`,
+            )
+            .get({ projectId: s.projectId, buildId: s.buildId, repo: s.repo, sha: s.sha, message: s.message, branch: s.branch, at: now() }) as { id: number };
+        return this.getStash(id)!;
+    }
+
+    getStash(id: number): Stash | null {
+        const row = this.db.query("SELECT * FROM stash WHERE id = $id").get({ id }) as Record<string, unknown> | null;
+        return row ? toStash(row) : null;
+    }
+
+    stashes(states: readonly Stash["state"][]): Stash[] {
+        const list = states.map((s) => `'${s}'`).join(", ");
+        return (this.db.query(`SELECT * FROM stash WHERE state IN (${list}) ORDER BY id`).all() as Record<string, unknown>[]).map(toStash);
+    }
+
+    setStashState(id: number, state: Stash["state"], error: string | null = null): void {
+        this.db.query("UPDATE stash SET state = $state, error = $error WHERE id = $id").run({ id, state, error });
     }
 
     runningBuild(): Build | null {

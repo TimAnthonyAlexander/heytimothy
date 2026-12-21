@@ -3,6 +3,7 @@
 // and something is to do in a project you're not working in, he builds the Go'd queue there,
 // or else dreams about a project not dreamt about lately. He never stops what you started,
 // and the buttons ignore all of this.
+import type { Aside } from "./aside.ts";
 import type { Battery } from "./power.ts";
 import type { Settings, SettingsService } from "./settings.ts";
 import type { SignReader } from "./signs.ts";
@@ -137,6 +138,7 @@ export class Scheduler {
         private readonly config: SettingsService,
         private readonly work: WorkService,
         private readonly probes: Probes,
+        private readonly aside: Aside | null = null,
     ) {
         this.clock = probes.clock ?? (() => new Date());
         work.schedule = (at) => this.next(at);
@@ -221,6 +223,8 @@ export class Scheduler {
 
     private async candidates(projects: readonly Project[], at: Date): Promise<Candidate[]> {
         const queue = this.work.queue();
+        const parked = this.work.parked();
+        const now = at.getTime();
         return Promise.all(
             projects.map(async (p): Promise<Candidate> => {
                 const a = this.config.effective(p.id).auto;
@@ -229,10 +233,17 @@ export class Scheduler {
                 const base = { id: p.id, name: p.name, allowed: a.allowed, dreamDueAt };
                 if (!a.allowed) return { ...base, active: null, builds: 0 };
                 const signs = await this.probes.signs.of(p);
-                const active = signs.dirty ? "changes" : at.getTime() - signs.lastAt < a.activeHours * HOUR ? "working" : null;
                 const items = queue.filter((q) => q.projectId === p.id);
-                const reasons = signs.dirty ? [] : await Promise.all(items.map((q) => this.work.blocked(q.id)));
-                return { ...base, active, builds: signs.dirty ? items.length : reasons.filter((r) => r === null).length };
+                // Old changes you said he may set aside don't keep him out
+                const aside = signs.dirty && this.aside ? await this.aside.consider(p, now, items.length > 0 || (dreamDueAt !== null && dreamDueAt <= now)) : false;
+                const dirty = signs.dirty && !aside;
+                // You paused him here: out until the time you needed is over, or (until you're done) as if you'd just been working
+                const paused = parked.filter((b) => b.projectId === p.id);
+                const held = paused.some((b) => b.hold.until !== null && Date.parse(b.hold.until) > now);
+                const lastAt = Math.max(signs.lastAt, ...paused.filter((b) => b.hold.done).map((b) => Date.parse(b.finishedAt ?? b.startedAt)));
+                const active = dirty ? "changes" : held || now - lastAt < a.activeHours * HOUR ? "working" : null;
+                const reasons = dirty ? [] : await Promise.all(items.map((q) => this.work.blocked(q.id)));
+                return { ...base, active, builds: dirty ? items.length : reasons.filter((r) => r === null).length };
             }),
         );
     }

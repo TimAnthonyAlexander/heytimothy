@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Aside } from "../aside.ts";
 import { BuildService } from "../builds.ts";
 import { FreezeService } from "../freeze.ts";
 import type { EngineDeps } from "../server.ts";
@@ -18,6 +19,7 @@ export function testDeps(central: Record<string, unknown> = {}, token = "t", ye:
     const store = new Store(":memory:");
     const config = new SettingsService(settingsFile, store);
     const freeze = new FreezeService(store, config);
-    const builds = new BuildService(store, config, ye);
-    return { store, config, freeze, builds, work: new WorkService(store, config, freeze, builds), token, settingsFile };
+    const aside = new Aside(store, config, ye);
+    const builds = new BuildService(store, config, ye, aside);
+    return { store, config, freeze, builds, aside, work: new WorkService(store, config, freeze, builds, undefined, aside), token, settingsFile };
 }

@@ -1,5 +1,6 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute, normalize } from "node:path";
+import { AsideError, type Aside } from "./aside.ts";
 import { callClaude, darioHealth, DarioError, textOf } from "./dario.ts";
 import { BuildError, type BuildService } from "./builds.ts";
 import { DreamError, startDream } from "./dreams.ts";
@@ -8,9 +9,9 @@ import { runRole } from "./roles/runner.ts";
 import { FreezeError, type Decision, type FreezeService } from "./freeze.ts";
 import { SettingsError, type SettingsService } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
-import { WorkError, type WorkService } from "./work.ts";
+import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
-export const ENGINE_VERSION = "0.3.0";
+export const ENGINE_VERSION = "0.4.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server.
 const ALLOWED_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "http://localhost:1420", "http://127.0.0.1:1420"]);
@@ -24,6 +25,7 @@ export interface EngineDeps {
     readonly freeze: FreezeService;
     readonly builds: BuildService;
     readonly work: WorkService;
+    readonly aside: Aside;
     readonly token: string;
 }
 
@@ -188,6 +190,19 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
         deps.work.stop();
         return json(req, 200, await deps.work.now());
     }
+    if (m === "POST" && pathname === "/now/pause") {
+        const { need } = await readBody(req);
+        if (!NEEDS.includes(need as Need)) throw new BadRequest("need_invalid");
+        deps.work.pauseWork(need as Need);
+        return json(req, 200, await deps.work.now());
+    }
+    if (m === "GET" && pathname === "/presence") return json(req, 200, deps.work.presence());
+    const stash = pathname.match(/^\/stashes\/(\d+)\/(back|keep)$/);
+    if (m === "POST" && stash) {
+        if (stash[2] === "back") await deps.aside.putBack(Number(stash[1]));
+        else deps.aside.keep(Number(stash[1]));
+        return json(req, 200, await deps.work.now());
+    }
     if (m === "POST" && pathname === "/pause") {
         const { until } = await readBody(req);
         if (until !== null && typeof until !== "string") throw new BadRequest("until_invalid");
@@ -212,7 +227,7 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
         if (m === "POST") return json(req, 201, { project: deps.store.createProject(await parseProject(await readBody(req))) });
     }
 
-    const pm = pathname.match(/^\/projects\/(\d+)(?:\/(dreams|settings))?$/);
+    const pm = pathname.match(/^\/projects\/(\d+)(?:\/(dreams|settings|changes))?$/);
     if (!pm) return json(req, 404, { error: "not_found" });
     const id = Number(pm[1]);
     const project = deps.store.getProject(id);
@@ -233,6 +248,14 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
                 if (e instanceof DreamError) return json(req, e.code === "already_dreaming" ? 409 : 400, { error: e.code, detail: e.message });
                 throw e;
             }
+        case "POST changes": {
+            const { answer, fingerprint } = await readBody(req);
+            if (answer !== "leave" && answer !== "aside") throw new BadRequest("answer_invalid");
+            if (typeof fingerprint !== "string" || !fingerprint) throw new BadRequest("fingerprint_required");
+            deps.aside.answer(id, fingerprint, answer);
+            deps.work.recheck();
+            return json(req, 200, await deps.work.now());
+        }
         case "GET settings":
             return json(req, 200, { settings: deps.config.describe(id) });
         case "PUT settings": {
@@ -256,6 +279,7 @@ export const handle = async (req: Request, deps: EngineDeps): Promise<Response> 
         if (e instanceof FreezeError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         if (e instanceof BuildError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         if (e instanceof WorkError) return json(req, 409, { error: e.code, detail: e.message });
+        if (e instanceof AsideError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         throw e;
     }
 };

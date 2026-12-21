@@ -106,12 +106,19 @@ export type FreezeOverview = {
 
 export type Decision = 'go' | 'defer' | 'veto' | 'undo' | 'not_now'
 
+// How long you need a project after pausing his build: until a time, or until you're done in it
+export type Hold = { until: string | null; done: boolean }
+
+export type Need = '15m' | '1h' | 'today' | 'done'
+
 export type Build = {
   id: number
   proposalId: number
   projectId: number
   branch: string
-  status: 'running' | 'done' | 'failed'
+  // paused: parked until the time you needed is over
+  status: 'running' | 'done' | 'failed' | 'paused'
+  hold: Hold
   startedAt: string
   finishedAt: string | null
   error: string | null
@@ -169,6 +176,23 @@ export type Now = {
     builds: { build: Build; project: string; title: string }[]
   }
   button: { action: WorkKind | 'stop'; count: number; disabled: string | null }
+  // A paused build being put away, then "it's yours" for a while
+  handBack: { projectId: number; project: string; phase: 'putting_back' | 'yours'; problems: string[]; at: string } | null
+  // Builds you paused, waiting for the time you needed to be over
+  parked: { buildId: number; projectId: number; project: string; title: string; hold: Hold }[]
+  // Old uncommitted changes he asks you about
+  oldChanges: { projectId: number; project: string; since: string; fingerprint: string }[]
+  // Your changes a build set aside
+  stashes: {
+    id: number
+    projectId: number
+    project: string
+    repo: string
+    files: { path: string; added: number | null; removed: number | null; new: boolean }[]
+    state: 'aside' | 'conflict' | 'putting_back'
+    error: string | null
+    createdAt: string
+  }[]
 }
 
 export type SettingValue = string | number | boolean
@@ -220,6 +244,11 @@ export const engine = {
   retryBuild: (buildId: number) => request<Now>(`/builds/${buildId}/retry`, post),
   pause: (until: string | null) => request<Now>('/pause', { method: 'POST', body: JSON.stringify({ until }) }),
   resume: () => request<Now>('/resume', post),
+  pauseWork: (need: Need) => request<Now>('/now/pause', { method: 'POST', body: JSON.stringify({ need }) }),
+  answerChanges: (projectId: number, fingerprint: string, answer: 'leave' | 'aside') =>
+    request<Now>(`/projects/${projectId}/changes`, { method: 'POST', body: JSON.stringify({ fingerprint, answer }) }),
+  putBack: (stashId: number) => request<Now>(`/stashes/${stashId}/back`, post),
+  keepAside: (stashId: number) => request<Now>(`/stashes/${stashId}/keep`, post),
 }
 
 /** The engine's health, asked at mount and every 30 s */

@@ -1,6 +1,6 @@
 // Runs the bundled Ye headless for one job. It lives in a home of its own (YE_HOME)
 // and ignores Claude Code's MCP servers, so the user's own Ye is never touched.
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export interface YeJob {
@@ -12,6 +12,10 @@ export interface YeJob {
     readonly timeoutMs: number;
     // Each tool Ye starts, as it starts it
     readonly onTool?: (name: string, args: unknown) => void;
+    // Continue this Ye session (`--resume`) instead of starting a new one
+    readonly resume?: string;
+    // Stops Ye; the outcome then still names its session, so it can be continued
+    readonly signal?: AbortSignal;
 }
 
 export interface YeOutcome {
@@ -95,15 +99,46 @@ export async function readEvents(stream: ReadableStream<Uint8Array>, onTool?: (n
     return tail;
 }
 
+/**
+ * Ye names its session only in the summary at the end, so a stopped run's session is found
+ * on disk: the newest transcript begun since `since` (ms) in a Ye project holding `cwd`
+ * (`<YE_HOME>/projects/<id>/meta.json` says which folder; sessions are `sessions/<id>.jsonl`).
+ */
+export function findSession(yeHome: string, cwd: string, since: number): string | undefined {
+    const projects = join(yeHome, "projects");
+    let best: { id: string; at: number } | undefined;
+    for (const dir of existsSync(projects) ? readdirSync(projects) : []) {
+        try {
+            const meta = JSON.parse(readFileSync(join(projects, dir, "meta.json"), "utf8")) as { originalCwd?: string };
+            const root = meta.originalCwd;
+            if (!root || !(cwd === root || cwd.startsWith(`${root.replace(/\/+$/, "")}/`))) continue;
+            const sessions = join(projects, dir, "sessions");
+            for (const f of readdirSync(sessions)) {
+                if (!f.endsWith(".jsonl")) continue;
+                const s = statSync(join(sessions, f));
+                const at = s.birthtimeMs || s.ctimeMs;
+                if (at >= since && (!best || at > best.at)) best = { id: f.slice(0, -".jsonl".length), at };
+            }
+        } catch {
+            // Not a project folder Ye wrote
+        }
+    }
+    return best?.id;
+}
+
+const failure = (error: string, sessionId?: string): YeOutcome => ({ ok: false, result: "", error, ...(sessionId ? { sessionId } : {}), turns: 0, inputTokens: 0, outputTokens: 0 });
+
 export function yeRunner(home: string): YeRunner {
     return async (job) => {
         const bin = findYe();
-        if (!bin) return { ok: false, result: "", error: "Ye isn't bundled with this build of Hey Timothy.", turns: 0, inputTokens: 0, outputTokens: 0 };
+        if (!bin) return failure("Ye isn't bundled with this build of Hey Timothy.");
         const yeHome = join(home, "ye");
         mkdirSync(yeHome, { recursive: true });
         await Bun.write(join(yeHome, "config.json"), `${JSON.stringify(yeConfig(job), null, 2)}\n`);
 
-        const proc = Bun.spawn([bin, "--provider", "dario", "--model", job.model, "--output-format", "stream-json", "-p", job.prompt], {
+        const started = Date.now() - 1000;
+        const resume = job.resume ? ["--resume", job.resume] : [];
+        const proc = Bun.spawn([bin, "--provider", "dario", "--model", job.model, "--output-format", "stream-json", ...resume, "-p", job.prompt], {
             cwd: job.cwd,
             stdin: "ignore",
             stdout: "pipe",
@@ -115,20 +150,15 @@ export function yeRunner(home: string): YeRunner {
             timedOut = true;
             proc.kill();
         }, job.timeoutMs);
+        const stop = () => proc.kill();
+        job.signal?.addEventListener("abort", stop);
         const [out, err] = await Promise.all([readEvents(proc.stdout, job.onTool), new Response(proc.stderr).text(), proc.exited]);
         clearTimeout(timer);
+        job.signal?.removeEventListener("abort", stop);
 
+        if (job.signal?.aborted) return failure("Paused.", job.resume ?? findSession(yeHome, job.cwd, started));
         const minutes = Math.round(job.timeoutMs / 60_000);
-        if (timedOut) return { ok: false, result: "", error: `Stopped after ${minutes} minutes.`, turns: 0, inputTokens: 0, outputTokens: 0 };
-        return (
-            parseSummary(out) ?? {
-                ok: false,
-                result: "",
-                error: `Ye ended without a summary: ${(err || out).trim().slice(-500) || "no output"}`,
-                turns: 0,
-                inputTokens: 0,
-                outputTokens: 0,
-            }
-        );
+        if (timedOut) return failure(`Stopped after ${minutes} minutes.`);
+        return parseSummary(out) ?? failure(`Ye ended without a summary: ${(err || out).trim().slice(-500) || "no output"}`);
     };
 }

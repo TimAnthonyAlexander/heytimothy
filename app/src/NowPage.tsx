@@ -11,7 +11,7 @@ import { Lyrics } from './ui/Lyrics'
 import type { Mood } from './ui/Presence'
 import { TextInput } from './ui/fields'
 import { When } from './ui/When'
-import { blockedLine, dreamFailedLine, failedLine, shownDreams, speak, whenLine, type Act } from './voice'
+import { blockedLine, dreamFailedLine, failedLine, handBackLine, heldLine, NEED_CHOICES, oldChangesLine, shownDreams, speak, stashLine, whenLine, type Act } from './voice'
 
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
@@ -58,6 +58,37 @@ function Quiet({ label, strong, disabled, onClick }: { label: string; strong?: b
   )
 }
 
+const grayLine = { fontSize: '0.75rem', lineHeight: 1.45, color: 'text.secondary', display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: 1.5, rowGap: 0.5 }
+
+/** Pause work while he builds: he puts his work away and comes back when you're done */
+function PauseWork({ busy, run }: { busy: boolean; run: (call: () => Promise<Now>) => void }) {
+  const [choosing, setChoosing] = useState(false)
+  if (!choosing) {
+    return (
+      <Box sx={grayLine}>
+        <Quiet label="Pause work" disabled={busy} onClick={() => setChoosing(true)} />
+      </Box>
+    )
+  }
+  return (
+    <Box sx={grayLine}>
+      <span>How long do you need it?</span>
+      {NEED_CHOICES.map((c) => (
+        <Quiet
+          key={c.need}
+          label={c.label}
+          disabled={busy}
+          onClick={() => {
+            setChoosing(false)
+            run(() => engine.pauseWork(c.need))
+          }}
+        />
+      ))}
+      <Quiet label="Cancel" onClick={() => setChoosing(false)} />
+    </Box>
+  )
+}
+
 // For the date picker: a local time as "2026-12-21T09:00"
 const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
@@ -88,7 +119,7 @@ function WhenLine({ now, busy, run }: { now: Now; busy: boolean; run: (call: () 
     setPicked(null)
     run(() => engine.pause(until ? until.toISOString() : null))
   }
-  const line = { fontSize: '0.75rem', lineHeight: 1.45, color: 'text.secondary', display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: 1.5, rowGap: 0.5 }
+  const line = grayLine
 
   if (picked !== null) {
     const time = new Date(picked)
@@ -161,6 +192,7 @@ export function NowPage() {
   const mood: Mood = now.doing.kind === 'building' ? 'building' : now.doing.kind === 'dreaming' ? 'dreaming' : 'idle'
   const active = now.doing.kind === 'building' ? [now.doing.projectId] : now.doing.kind === 'dreaming' ? now.doing.projectIds : []
   const blocked = now.queue.filter((q) => q.blocked !== null)
+  const yours = now.handBack?.phase === 'yours' ? now.handBack : null
 
   const press = (act: Act) => {
     switch (act.kind) {
@@ -221,6 +253,11 @@ export function NowPage() {
         >
           {act.label}
         </ButtonBase>
+        {now.doing.kind === 'building' && now.handBack?.phase !== 'putting_back' && (
+          <Box sx={{ mt: 1.5 }}>
+            <PauseWork busy={busy} run={(call) => void run(call)} />
+          </Box>
+        )}
         {error && (
           <Typography color="error" role="alert" sx={{ mt: 1.5 }}>
             {error}
@@ -266,8 +303,38 @@ export function NowPage() {
           </Box>
         )}
 
-        {now.failed.length + now.failedDreams.length + blocked.length + now.urgent.length > 0 && (
+        {now.failed.length + now.failedDreams.length + blocked.length + now.urgent.length + now.parked.length + now.oldChanges.length + now.stashes.length + (yours ? 1 : 0) > 0 && (
           <Box sx={{ mt: 6, width: '100%', maxWidth: 560 }}>
+            {yours && <Ask text={handBackLine(yours)} project="" answers={[]} />}
+            {now.oldChanges.map((c) => (
+              <Ask
+                key={`o${c.projectId}`}
+                text={oldChangesLine(c.project, c.since)}
+                project=""
+                answers={[
+                  { label: 'Leave them alone', quiet: true, run: () => void run(() => engine.answerChanges(c.projectId, c.fingerprint, 'leave')) },
+                  { label: 'Put them aside', run: () => void run(() => engine.answerChanges(c.projectId, c.fingerprint, 'aside')) },
+                ]}
+              />
+            ))}
+            {now.stashes.map((s) => (
+              <Ask
+                key={`s${s.id}`}
+                text={stashLine(s)}
+                project=""
+                answers={
+                  s.state === 'putting_back'
+                    ? []
+                    : [
+                        { label: 'Keep them aside', quiet: true, run: () => void run(() => engine.keepAside(s.id)) },
+                        { label: s.state === 'conflict' ? 'Try again' : 'Put back', run: () => void run(() => engine.putBack(s.id)) },
+                      ]
+                }
+              />
+            ))}
+            {now.parked.map((p) => (
+              <Ask key={`p${p.buildId}`} text={`I paused ${p.title}. ${heldLine(p.hold)}`} project={p.project} answers={[]} />
+            ))}
             {now.failedDreams.map((d) => (
               <Ask
                 key={`d${d.projectId}`}

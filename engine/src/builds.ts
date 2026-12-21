@@ -1,26 +1,42 @@
 // The implementor: Ye builds one Go'd proposal and does its own git work, told how by the
 // owner's build instructions. The harness only looks: before, that every repo is clean;
-// after, which branches Ye made or moved.
+// after, which branches Ye made or moved. Paused, Ye puts its work away in the same session,
+// and the build is parked until you're done; then that session continues.
+import { asideInstructions, stashMessage, type Aside } from "./aside.ts";
 import { currentBranch, gitOk, isClean, lastActivity, repoRoot, slug } from "./git.ts";
 import type { SettingsService } from "./settings.ts";
-import type { Build, BuiltBranch, Project, Proposal, Store } from "./store.ts";
+import type { Build, BuiltBranch, Hold, Project, Proposal, Store } from "./store.ts";
 import { endTrail, pushStep, stepFor, trailKey } from "./trail.ts";
 import type { YeOutcome, YeRunner } from "./ye.ts";
 
 export class BuildError extends Error {
     constructor(
         message: string,
-        readonly code: "not_found" | "not_go" | "no_repo" | "busy" | "dirty" | "detached" | "recently_used",
+        readonly code: "not_found" | "not_go" | "no_repo" | "busy" | "dirty" | "detached" | "recently_used" | "not_back",
     ) {
         super(message);
     }
 }
 
+/** A paused build being put away, then the project handed back to you */
+export interface HandBack {
+    readonly projectId: number;
+    readonly project: string;
+    readonly phase: "putting_back" | "yours";
+    // What the harness found wrong afterwards, in plain words
+    readonly problems: readonly string[];
+    readonly at: string;
+}
+
+// Until Ye used one of these, a paused build has changed nothing and there's nothing to put away
+const CHANGING = new Set(["Edit", "Write", "Bash"]);
+const WRAP_UP_MS = 15 * 60_000;
+
 /** The branch name setting with {id} and {title} filled in */
 export const branchFor = (pattern: string, proposal: Proposal): string =>
     pattern.replaceAll("{id}", String(proposal.id)).replaceAll("{title}", slug(proposal.title) || "build");
 
-export function buildPrompt(project: Project, proposal: Proposal, branch: string, instructions: string): string {
+export function buildPrompt(project: Project, proposal: Proposal, branch: string, instructions: string, first?: string): string {
     const folders = (label: string, list: readonly string[]) => (list.length ? [`${label}:`, ...list.map((f) => `- ${f}`)] : []);
     return [
         `You are building one change in the project "${project.name}". The owner approved it; build it well and completely.`,
@@ -38,9 +54,37 @@ export function buildPrompt(project: Project, proposal: Proposal, branch: string
         ...folders("Documents (read only)", project.docFolders),
         "",
         `Branch name for this work: \`${branch}\``,
+        ...(first ? ["", first] : []),
         ...(instructions.trim() ? ["", "## The owner's instructions", instructions.trim()] : []),
         "",
         "End with a short summary for the owner: what you built, anything left undone, and how to try it.",
+    ].join("\n");
+}
+
+const onBranches = (before: readonly { readonly repo: string; readonly branch: string }[]) => before.map((b) => `- ${b.repo}: ${b.branch}`);
+
+/** Told to a paused build's Ye, in its own session */
+export function wrapUpPrompt(before: readonly { readonly repo: string; readonly branch: string }[], branch: string): string {
+    return [
+        "Stop building: the owner paused you because they need this project now.",
+        `- Commit your work in progress on your own branch (\`${branch}\`) in every repository you changed, in a commit whose message starts with "WIP:".`,
+        "- Then switch every repository back to the branch the owner was on, with no uncommitted changes:",
+        ...onBranches(before),
+        "- Do nothing else, and leave any stash alone. You'll continue later.",
+    ].join("\n");
+}
+
+/** Told to a parked build's Ye when it continues its session */
+export function resumePrompt(before: readonly { readonly repo: string; readonly branch: string }[], branch: string, first?: string): string {
+    return [
+        "Continue where you left off: the owner's pause is over.",
+        `Your work in progress is committed on \`${branch}\`. Switch back to it in the repositories you changed, finish the work, and keep to the same instructions as before.`,
+        "",
+        "Every repository is on the owner's branch now:",
+        ...onBranches(before),
+        ...(first ? ["", first] : []),
+        "",
+        "When you're done, switch each back to that branch, with no uncommitted changes, and end with the short summary for the owner.",
     ].join("\n");
 }
 
@@ -53,13 +97,19 @@ interface RepoBefore {
 
 const localBranches = (repo: string) => gitOk(repo, ["for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/"]);
 
+const failed = (e: Error): YeOutcome => ({ ok: false, result: "", error: e.message, turns: 0, inputTokens: 0, outputTokens: 0 });
+
 export class BuildService {
     private current: Promise<void> | null = null;
+    private run: { readonly abort: AbortController; changed: boolean; hold: Hold | null } | null = null;
+    /** The last paused build being put away or handed back */
+    handBack: HandBack | null = null;
 
     constructor(
         private readonly store: Store,
         private readonly config: SettingsService,
         private readonly runYe: YeRunner,
+        private readonly aside: Aside | null = null,
     ) {}
 
     /** Why this proposal can't be built now, or null when it can; starts nothing */
@@ -79,74 +129,131 @@ export class BuildService {
         if (proposal.status !== "go") throw new BuildError("Only proposals you said Go to are built.", "not_go");
         const project = this.store.getProject(proposal.projectId)!;
         const settings = this.config.effective(project.id);
+        const latest = this.store.latestBuild(proposalId);
+        const parked = latest?.status === "paused" ? latest : null;
+        const his = new Set(parked ? [parked.branch, ...parked.branches.map((b) => b.branch)] : []);
 
         const roots = await Promise.all(project.codeFolders.map(repoRoot));
         const repos = [...new Set(roots.filter((r): r is string => r !== null))];
         if (repos.length === 0) throw new BuildError("None of the project's code folders is a git repository.", "no_repo");
         const before: RepoBefore[] = [];
+        // Your old changes he may set aside, looked at only when a repo isn't clean
+        let aside: Awaited<ReturnType<Aside["allowed"]>> | undefined;
         for (const repo of repos) {
             const branch = await currentBranch(repo);
             if (!branch) throw new BuildError(`${repo} isn't on a branch.`, "detached");
-            if (!(await isClean(repo))) throw new BuildError(`${repo} has uncommitted changes. Commit or stash them first.`, "dirty");
+            if (his.has(branch)) throw new BuildError(`${repo} is still on ${branch}.`, "not_back");
+            if (!(await isClean(repo))) {
+                aside ??= this.aside ? await this.aside.allowed(project) : null;
+                if (!aside?.repos.includes(repo)) throw new BuildError(`${repo} has uncommitted changes. Commit or stash them first.`, "dirty");
+            }
             if (!opts.manual && Date.now() / 1000 - (await lastActivity(repo)) < settings.build.quietMinutes * 60) {
                 throw new BuildError(`You worked in ${repo} recently.`, "recently_used");
             }
             before.push({ repo, branch, head: await gitOk(repo, ["rev-parse", "HEAD"]), branches: await localBranches(repo) });
         }
-        return { proposal, project, settings, before };
+        return { proposal, project, settings, before, parked, aside: aside ?? null };
     }
 
-    /** Checks it may build and returns at once; Ye runs in the background. `auto`: Timothy started it on his own */
+    /**
+     * Checks it may build and returns at once; Ye runs in the background. A parked build
+     * continues its Ye session. `auto`: Timothy started it on his own.
+     */
     async start(proposalId: number, opts: { readonly manual: boolean; readonly auto?: boolean }): Promise<Build> {
         if (this.current) throw new BuildError("Timothy is already building something.", "busy");
-        const { proposal, project, settings, before } = await this.preflight(proposalId, opts);
+        const { proposal, project, settings, before, parked, aside } = await this.preflight(proposalId, opts);
 
-        const branch = branchFor(settings.build.branchName, proposal);
+        const branch = parked?.branch ?? branchFor(settings.build.branchName, proposal);
         const { model, effort } = settings.models.implementor;
         const build = this.store.startBuild({ proposalId, projectId: project.id, branch, model, auto: opts.auto });
         const started = performance.now();
         const trail = trailKey("build", build.id);
         const roots = [...project.codeFolders, ...project.docFolders];
-        this.current = this.runYe({
-            cwd: project.codeFolders[0]!,
-            prompt: buildPrompt(project, proposal, branch, settings.build.instructions),
-            model,
-            effort,
-            darioBaseUrl: settings.dario.baseUrl,
-            timeoutMs: settings.build.maxMinutes * 60_000,
-            onTool: (name, args) => pushStep(trail, stepFor(name, args, roots)),
-        })
-            .catch((e: Error): YeOutcome => ({ ok: false, result: "", error: e.message, turns: 0, inputTokens: 0, outputTokens: 0 }))
+        const setAside = aside && { repos: aside.repos, message: stashMessage(aside.since, proposal.title), branches: new Map(before.map((b) => [b.repo, b.branch])) };
+        const first = setAside ? asideInstructions(setAside.repos, setAside.message) : undefined;
+        const prompt = parked?.yeSession
+            ? resumePrompt(before, branch, first)
+            : parked
+              ? `${buildPrompt(project, proposal, branch, settings.build.instructions, first)}\n\nAn earlier run of yours on this was paused; its work in progress is committed on \`${branch}\`. Switch to that branch and continue from there.`
+              : buildPrompt(project, proposal, branch, settings.build.instructions, first);
+        const run = { abort: new AbortController(), changed: false, hold: null as Hold | null };
+        this.run = run;
+        const ye = (prompt: string, timeoutMs: number, resume?: string, signal?: AbortSignal) =>
+            this.runYe({
+                cwd: project.codeFolders[0]!,
+                prompt,
+                model,
+                effort,
+                darioBaseUrl: settings.dario.baseUrl,
+                timeoutMs,
+                resume,
+                signal,
+                onTool: (name, args) => {
+                    if (CHANGING.has(name)) run.changed = true;
+                    pushStep(trail, stepFor(name, args, roots));
+                },
+            }).catch(failed);
+        const record = (purpose: string, out: YeOutcome, since: number) =>
+            this.store.recordLlmCall({
+                purpose,
+                model,
+                inputTokens: out.inputTokens,
+                outputTokens: out.outputTokens,
+                cacheReadTokens: 0,
+                cacheWriteTokens: 0,
+                durationMs: Math.round(performance.now() - since),
+                ok: out.ok,
+            });
+
+        this.current = ye(prompt, settings.build.maxMinutes * 60_000, parked?.yeSession ?? undefined, run.abort.signal)
             .then(async (out) => {
-                this.store.recordLlmCall({
-                    purpose: "build",
-                    model,
-                    inputTokens: out.inputTokens,
-                    outputTokens: out.outputTokens,
-                    cacheReadTokens: 0,
-                    cacheWriteTokens: 0,
-                    durationMs: Math.round(performance.now() - started),
-                    ok: out.ok,
-                });
-                const { branches, problems } = await look(before).catch((e: Error) => ({ branches: [], problems: [`Couldn't look at the repositories: ${e.message}`] }));
-                const commits = branches.reduce((n, b) => n + b.commits, 0);
-                this.store.finishBuild(build.id, {
+                record("build", out, started);
+                let wrap: YeOutcome | null = null;
+                if (run.hold && run.changed) {
+                    // Its own session when Ye named one; otherwise a fresh run told the branches
+                    const since = performance.now();
+                    wrap = await ye(wrapUpPrompt(before, branch), WRAP_UP_MS, out.sessionId);
+                    record("pause", wrap, since);
+                }
+                const looked = await look(before, parked ? branch : undefined).catch((e: Error) => ({ branches: [], problems: [`Couldn't look at the repositories: ${e.message}`] }));
+                const problems = [
+                    ...(wrap && !wrap.ok ? [`Putting it away went wrong: ${wrap.error}`] : []),
+                    ...(setAside ? await this.aside!.afterBuild(build.id, project.id, setAside) : []),
+                    ...looked.problems,
+                ];
+                const commits = looked.branches.reduce((n, b) => n + b.commits, 0);
+                const result = {
                     ok: out.ok && commits > 0,
                     error: out.error ?? (out.ok && commits === 0 ? "Ye made no commits." : undefined),
                     summary: out.result || undefined,
-                    branches,
+                    branches: looked.branches,
                     problems,
                     yeSession: out.sessionId,
-                    turns: out.turns,
-                    inputTokens: out.inputTokens,
-                    outputTokens: out.outputTokens,
-                });
+                    turns: out.turns + (wrap?.turns ?? 0),
+                    inputTokens: out.inputTokens + (wrap?.inputTokens ?? 0),
+                    outputTokens: out.outputTokens + (wrap?.outputTokens ?? 0),
+                };
+                if (!run.hold) return void this.store.finishBuild(build.id, result);
+                this.store.parkBuild(build.id, { ...result, ok: false, error: "Paused." }, run.hold);
+                this.handBack = { projectId: project.id, project: project.name, phase: "yours", problems, at: new Date().toISOString() };
             })
             .finally(() => {
                 endTrail(trail);
                 this.current = null;
+                this.run = null;
             });
         return build;
+    }
+
+    /** Pause: stops Ye, has it put its work away, and parks the build until `hold` is over. False when nothing is building */
+    pause(hold: Hold): boolean {
+        const run = this.run;
+        if (!run || run.hold) return false;
+        run.hold = hold;
+        const project = this.store.getProject(this.store.runningBuild()?.projectId ?? -1);
+        if (project) this.handBack = { projectId: project.id, project: project.name, phase: "putting_back", problems: [], at: new Date().toISOString() };
+        run.abort.abort();
+        return true;
     }
 
     /** For tests: wait until the running build is done */
@@ -155,16 +262,17 @@ export class BuildService {
     }
 }
 
-// What Ye left behind, as facts: the branches it made or moved, and a repo you'd find
-// on another branch or with uncommitted changes
-async function look(before: readonly RepoBefore[]): Promise<{ branches: BuiltBranch[]; problems: string[] }> {
+// What Ye left behind, as facts: the branches it made or moved (and `keep`, a continued
+// build's branch, even unmoved), and a repo you'd find on another branch or with
+// uncommitted changes
+async function look(before: readonly RepoBefore[], keep?: string): Promise<{ branches: BuiltBranch[]; problems: string[] }> {
     const branches: BuiltBranch[] = [];
     const problems: string[] = [];
     for (const b of before) {
         const known = new Map(b.branches.split("\n").filter(Boolean).map((l) => l.split(" ") as [string, string]));
         for (const line of (await localBranches(b.repo)).split("\n").filter(Boolean)) {
             const [name, sha] = line.split(" ") as [string, string];
-            if (known.get(name) === sha) continue;
+            if (known.get(name) === sha && name !== keep) continue;
             const commits = Number(await gitOk(b.repo, ["rev-list", "--count", `${b.head}..${name}`]));
             if (commits > 0) branches.push({ repo: b.repo, branch: name, base: b.branch, commits, existed: known.has(name) });
         }

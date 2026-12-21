@@ -29,6 +29,8 @@ const auto: Settings["auto"] = {
     batteryStop: 30,
     activeHours: 2,
     dreamEveryHours: 24,
+    staleAfterHours: 24,
+    oldChanges: "ask",
 };
 
 const project = (id: number, over: Partial<Candidate> = {}): Candidate => ({ id, name: `P${id}`, allowed: true, active: null, builds: 0, dreamDueAt: null, ...over });

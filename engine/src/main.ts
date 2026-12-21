@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { Aside } from "./aside.ts";
 import { BuildService } from "./builds.ts";
 import { databaseFile, homeDir, settingsFile } from "./paths.ts";
 import { keepAwake, readBattery } from "./power.ts";
@@ -20,9 +21,11 @@ store.failInterruptedRuns();
 const config = new SettingsService(settingsFile(home), store);
 const freeze = new FreezeService(store, config);
 store.failInterruptedBuilds();
-const builds = new BuildService(store, config, yeRunner(home));
-const work = new WorkService(store, config, freeze, builds, keepAwake);
-const scheduler = new Scheduler(store, config, work, { battery: readBattery, signs: new Signs(store) });
+const ye = yeRunner(home);
+const aside = new Aside(store, config, ye);
+const builds = new BuildService(store, config, ye, aside);
+const work = new WorkService(store, config, freeze, builds, keepAwake, aside);
+const scheduler = new Scheduler(store, config, work, { battery: readBattery, signs: new Signs(store) }, aside);
 // Opens the freeze when it's due and closes one whose time ran out; then Timothy may start on his own
 const tick = (): void => {
     freeze.tick();
@@ -39,7 +42,7 @@ const server = Bun.serve({
     port: Number(process.env.HEYTIMOTHY_PORT ?? 0),
     // Talk waits for a thinking model; Bun's default would cut it at 10 s (255 is its maximum).
     idleTimeout: 255,
-    fetch: (req) => handle(req, { config, store, freeze, builds, work, token }),
+    fetch: (req) => handle(req, { config, store, freeze, builds, work, aside, token }),
 });
 
 const shutdown = (): void => {

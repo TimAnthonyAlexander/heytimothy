@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { Box, Link } from '@mui/material'
 import { Link as RouterLink } from 'react-router'
-import type { Now } from './engine'
+import type { Need, Now } from './engine'
 import { when, When } from './ui/When'
 
 // What Timothy says on the Now page, in his own words, from the facts the engine has.
@@ -42,6 +42,15 @@ export function speak(state: Now, at = Date.now()): Speech {
   const d = state.doing
   const stopping = !!state.session?.stopping
   const stop: Act = { kind: 'stop', label: stopping ? 'Stopping after this one' : 'Stop after this one', quiet: true, disabled: stopping }
+  const hb = state.handBack
+  if (hb?.phase === 'putting_back') {
+    return {
+      line: `Putting ${hb.project} back…`,
+      detail: 'I commit what I have on my branch and switch everything back to yours.',
+      focus: hb.projectId,
+      act: { kind: 'stop', label: 'Pausing', quiet: true, disabled: true },
+    }
+  }
   switch (d.kind) {
     case 'building':
       return { line: `I'm building ${d.title} for ${d.project}.`, detail: `Started ${minutesAgo(d.since, at)}, on its own branch.`, focus: d.projectId, act: stop }
@@ -255,11 +264,55 @@ export function dreamFailedLine(project: string, error: string | null): string {
   return `My dream about ${project} failed. ${shortPath(error ?? '')}`.trim()
 }
 
+/** How long you need the project when you pause his build */
+export const NEED_CHOICES: { need: Need; label: string }[] = [
+  { need: '15m', label: '15 minutes' },
+  { need: '1h', label: 'An hour' },
+  { need: 'today', label: 'The rest of today' },
+  { need: 'done', label: "Until I'm done" },
+]
+
+/** When a paused build goes on */
+export function heldLine(hold: Now['parked'][number]['hold'], at = new Date()): string {
+  if (hold.done) return "I'll go on once you're done there."
+  if (!hold.until || new Date(hold.until) <= at) return "I'll go on next time I can work there."
+  if (new Date(hold.until).getTime() === new Date(at).setHours(24, 0, 0, 0)) return "I'll go on after today."
+  return `I'll go on after ${when(hold.until, at).phrase.replace(/^today at /, '')}.`
+}
+
+/** The project handed back after a pause, and what isn't as it should be */
+export function handBackLine(hb: NonNullable<Now['handBack']>): string {
+  return hb.problems.length ? `${hb.project} is yours, but not quite as you left it. ${shortPath(hb.problems.join(' '))}` : `${hb.project} is yours.`
+}
+
+export function oldChangesLine(project: string, since: string, at = Date.now()): string {
+  return `${project} has uncommitted changes from ${timeAgo(since, at)}. Are you working on them?`
+}
+
+const SHOWN_FILES = 3
+
+/** What a stash holds, as he'd say it: "2 edits in app.ts and notes.md" */
+export function stashSummary(files: Now['stashes'][number]['files']): string {
+  const base = (p: string) => p.slice(p.lastIndexOf('/') + 1)
+  const shown = files.slice(0, SHOWN_FILES).map((f) => base(f.path))
+  const rest = files.length - shown.length
+  return `${count(files.length, 'edit', 'edits')} in ${rest > 0 ? `${shown.join(', ')} and ${rest} more` : names(shown)}`
+}
+
+/** Changes set aside, as he'd ask about them */
+export function stashLine(s: Now['stashes'][number]): string {
+  if (s.state === 'putting_back') return `Putting your changes back in ${s.project}…`
+  if (s.state === 'conflict') return `Your changes in ${s.project} didn't go back cleanly, so they're still set aside. ${s.error ?? ''}`.trim()
+  return `You have changes set aside in ${s.project}: ${stashSummary(s.files)}. Put them back?`
+}
+
 /** A build that can't start, as he'd tell you */
 export function blockedLine(title: string, reason: string): string {
   const dirty = reason.match(/^(.+) has uncommitted changes/)?.[1]
   if (dirty) return `I can't start ${title} while ${shortPath(dirty)} has uncommitted changes.`
   const detached = reason.match(/^(.+) isn't on a branch/)?.[1]
   if (detached) return `I can't start ${title} while ${shortPath(detached)} isn't on a branch.`
+  const his = reason.match(/^(.+) is still on (.+)\.$/)
+  if (his) return `I can't go on with ${title} while ${shortPath(his[1]!)} is still on my branch, ${his[2]}.`
   return `I can't start ${title} yet. ${shortPath(reason)}`
 }

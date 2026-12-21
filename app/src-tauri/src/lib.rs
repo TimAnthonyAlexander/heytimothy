@@ -2,10 +2,12 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{Manager, RunEvent};
+use tauri::{Manager, RunEvent, WindowEvent};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 use tokio::sync::watch;
+
+mod presence;
 
 // The engine prints this, then JSON with its port, once it listens (engine/src/main.ts).
 const READY_PREFIX: &str = "HEYTIMOTHY_ENGINE_READY ";
@@ -98,17 +100,33 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let engine = start_engine(app.handle());
+            let status = engine.status.clone();
             app.manage(engine);
+            app.manage(Mutex::new(presence::Ui::default()));
+            presence::watch_engine(app.handle().clone(), status);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![engine_info])
+        // Closing the main window hides it: Timothy goes on, with the widget and the menu bar item
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![engine_info, presence::widget_fit, presence::widget_hide])
         .build(tauri::generate_context!())
         .expect("error while building the app")
-        .run(|app, event| {
-            if let RunEvent::Exit = event {
+        .run(|app, event| match event {
+            RunEvent::Exit => {
                 if let Some(child) = app.state::<Engine>().child.lock().unwrap().take() {
                     let _ = child.kill();
                 }
             }
+            // The Dock icon brings the main window back
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => presence::open_main(app),
+            _ => {}
         });
 }
