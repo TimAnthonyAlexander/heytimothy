@@ -146,12 +146,15 @@ export type Build = {
   branches: { repo: string; branch: string; base: string; commits: number; existed: boolean }[]
   problems: string[]
   model: string
+  // A rework: the review you sent back, and your comment (missing from an engine before reviews)
+  reviewId?: number | null
+  comment?: string | null
 }
 
 /** What the project is, as Timothy wrote it from its central files, and your own notes next to it */
 export type ProjectSummary = { summary: string | null; gist: string | null; writtenAt: string | null; ownerNotes: string; writing: boolean }
 
-export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: DreamRun[]; builds: Build[]; summary: ProjectSummary }
+export type ProjectPage = { project: Project; proposals: Proposal[]; dreams: DreamRun[]; builds: Build[]; reviews: Review[]; summary: ProjectSummary }
 
 export type WorkKind = 'work' | 'dream'
 
@@ -183,6 +186,8 @@ export type Next =
   | { kind: 'waiting'; projects: string[]; changes: boolean }
   // What's left to do is in projects whose daily budget is used up; `at`: when he goes on
   | { kind: 'budget'; projects: string[]; at: string | null }
+  // What's left to build waits behind a change you haven't reviewed yet
+  | { kind: 'review'; projects: { project: string; title: string }[] }
   | { kind: 'nothing' }
   | { kind: 'soon' }
 
@@ -253,82 +258,67 @@ export type Now = {
   intro: boolean
   // Your plan's windows as dario last read them
   usage: UsageView | null
+  // Changes waiting for your review, oldest first; `held`: Go'd ideas in that project waiting behind it
+  reviews: { id: number; projectId: number; project: string; title: string; state: 'waiting' | 'merging'; createdAt: string; held: number }[]
 }
 
-// Whether a build's branch is in the branch it was built from; gone: deleted
-export type MergeState = 'merged' | 'waiting' | 'gone' | 'unknown'
+// waiting: for your answer · merging: you approved, Ye merges it · approved: merged · declined ·
+// changed: sent back, the next build reworks it · reworked: that rework is done and waits as its own review
+export type ReviewState = 'waiting' | 'merging' | 'approved' | 'declined' | 'changed' | 'reworked'
 
-export type WeekIdea = { id: number; title: string; kind: Proposal['kind']; size: Proposal['size']; status: ProposalStatus; decidedBy: 'you' | 'bar' | null }
-
-export type WeekBuild = {
+/** A review as the project page knows it */
+export type Review = {
+  id: number
   buildId: number
   proposalId: number
-  title: string
-  status: Build['status']
-  branch: string
-  commits: number
-  // Ye's summary without its "How to try it" part, and that part (null: it has none)
-  summary: string
-  tryIt: string | null
-  merge: MergeState | null
-  problems: string[]
-  error: string | null
-  auto: boolean
-  startedAt: string
-  finishedAt: string | null
-  hold: Hold | null
-}
-
-export type WeekProject = {
   projectId: number
-  name: string
-  off: boolean
-  bar: Bar
-  ideas: WeekIdea[]
-  builds: WeekBuild[]
-  dreams: number
-  failedDreams: { at: string; error: string | null }[]
-  // What the project's bar let through at the week's freeze
-  wentAhead: { id: number; title: string }[]
-  // Weighted like the budget: his own, and yours
-  tokens: { auto: number; yours: number }
+  state: ReviewState
+  createdAt: string
+  decidedAt: string | null
+  // outside: you merged or deleted it yourself
+  decidedBy: 'you' | 'auto' | 'outside' | null
+  comment: string | null
+  note: string | null
+  pushed: boolean
+  branchState: 'deleting' | 'deleted' | 'failed' | null
 }
 
-export type WeekTotals = {
-  ideas: number
-  go: number
-  goYou: number
-  deferred: number
-  vetoed: number
-  open: number
-  built: number
-  // Builds of ideas dreamt the same week
-  builtFromWeek: number
-  waiting: number
-  merged: number
-  parked: number
-  failed: number
-  failedDreams: number
-  tokens: { auto: number; yours: number }
+/** A review as the Reviews page shows it */
+export type ReviewView = Review & {
+  project: string
+  title: string
+  report: string | null
+  branch: string
+  branches: { repo: string; branch: string; base: string; commits: number }[]
+  commits: number
+  // Ye's "How to try it" steps (null: none), and the rest of its summary
+  tryIt: string | null
+  summary: string
+  problems: string[]
+  // When it's approved by itself unless you answer
+  autoApproveAt: string | null
+  // Why it won't be, though the setting is on
+  autoHeld: string | null
+  pushOnApprove: boolean
 }
+
+export type Reviews = { waiting: ReviewView[]; answered: ReviewView[] }
+
+/** A change answered in a week */
+export type WeekReview = { reviewId: number; proposalId: number; projectId: number; project: string; title: string; state: 'approved' | 'declined' | 'changed' | 'reworked'; by: Review['decidedBy']; at: string }
 
 /** A week ends when a weekly freeze closes; `end` null: it's still running */
-export type Week = {
-  id: number
-  start: string
-  end: string | null
-  current: boolean
-  closesAt: string | null
-  opensAt: string | null
-  previous: number | null
-  next: number | null
-  totals: WeekTotals
-  projects: WeekProject[]
-  quiet: string[]
-  freeze: { openedAt: string; closesAt: string; closedAt: string | null; closedBy: 'you' | 'auto' | null; go: number; deferred: number; vetoed: number; wentAhead: number } | null
-}
+export type WeekListItem = { id: number; start: string; end: string | null; current: boolean; ideas: number; builds: number; approved: WeekReview[]; declined: number; sentBack: number }
 
-export type WeekListItem = { id: number; start: string; end: string | null; current: boolean; ideas: number; builds: number }
+/** The Presentation page: past weeks, and the rough agenda of the coming freeze */
+export type Presentation = {
+  weeks: WeekListItem[]
+  agenda: {
+    freeze: { open: boolean; at: string }
+    ideas: { projectId: number; project: string; open: number; deferred: number }[]
+    reviews: { id: number; projectId: number; project: string; title: string }[]
+  }
+}
 
 export type SettingValue = string | number | boolean
 
@@ -415,7 +405,11 @@ export const engine = {
   putBack: (stashId: number) => request<Now>(`/stashes/${stashId}/back`, post),
   keepAside: (stashId: number) => request<Now>(`/stashes/${stashId}/keep`, post),
   weeks: () => request<{ weeks: WeekListItem[] }>('/weeks').then((r) => r.weeks),
-  week: (id: number | 'current') => request<{ week: Week }>(`/weeks/${id}`).then((r) => r.week),
+  presentation: () => request<Presentation>('/presentation'),
+  reviews: () => request<Reviews>('/reviews'),
+  approve: (id: number) => request<Reviews>(`/reviews/${id}/approve`, post),
+  decline: (id: number, deleteBranch: boolean) => request<Reviews>(`/reviews/${id}/decline`, { method: 'POST', body: JSON.stringify({ deleteBranch }) }),
+  sendBack: (id: number, comment: string) => request<Reviews>(`/reviews/${id}/change`, { method: 'POST', body: JSON.stringify({ comment }) }),
 }
 
 /** The engine's health, asked at mount and every 30 s */

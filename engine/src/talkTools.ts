@@ -14,6 +14,7 @@ import type { SettingsService } from "./settings.ts";
 import type { NewProposal, Project, Proposal, ProposalStatus, Store } from "./store.ts";
 import type { Summaries } from "./summaries.ts";
 import { usageReport, type UsageView } from "./usage.ts";
+import type { ReviewService } from "./reviews.ts";
 import { listWeeks, week } from "./weeks.ts";
 import { NEEDS, type Need, type WorkService } from "./work.ts";
 
@@ -24,6 +25,7 @@ export interface TalkDeps {
     readonly work: WorkService;
     readonly aside: Aside;
     readonly summaries: Summaries;
+    readonly reviews: ReviewService;
 }
 
 /** What reverses an action */
@@ -37,7 +39,9 @@ export type Undo =
     // A setting back to its earlier value; null: it had none of its own
     | { readonly kind: "setting"; readonly projectId: number | null; readonly path: string; readonly value: SettingValue | null }
     // Several settings back at once, the last changed first
-    | { readonly kind: "settings"; readonly changes: readonly SettingChange[] };
+    | { readonly kind: "settings"; readonly changes: readonly SettingChange[] }
+    // A review you declined (branch kept) or sent back (rework not begun) waits again
+    | { readonly kind: "review"; readonly reviewId: number };
 
 export interface Done {
     readonly text: string;
@@ -210,7 +214,7 @@ const IDEA_ID = { type: "integer", description: "The idea's id (list_ideas)" };
 export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
     read(
         "get_now",
-        "What you're doing now and what waits: the running build or dream and its latest steps, what you came back with lately (the ideas and builds the Now page shows), the queue of Go'd ideas (and why one can't start), parked and failed builds, failed dreams, when you work next on your own, the pause, the next freeze, old uncommitted changes you ask the user about, changes set aside, and the user's Claude plan (plan: the 5-hour and weekly window used and when each resets, null when unknown, and the limits you hold to; get_usage has more).",
+        "What you're doing now and what waits: the running build or dream and its latest steps, what you came back with lately (the ideas and builds the Now page shows), the queue of Go'd ideas (and why one can't start), changes waiting for the user's review (a project's next build waits for its review), parked and failed builds, failed dreams, when you work next on your own, the pause, the next freeze, old uncommitted changes you ask the user about, changes set aside, and the user's Claude plan (plan: the 5-hour and weekly window used and when each resets, null when unknown, and the limits you hold to; get_usage has more).",
         {},
         async (_, { deps, at }) => {
             const n = await deps.work.now(at);
@@ -233,6 +237,7 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
                 },
                 oldChanges: n.oldChanges.map((q) => ({ projectId: q.projectId, project: q.project, since: q.since })),
                 setAside: n.stashes.map((s) => ({ stashId: s.id, project: s.project, repo: s.repo, files: s.files.slice(0, 5).map((f) => f.path), fileCount: s.files.length, state: s.state, error: s.error })),
+                reviewsWaiting: n.reviews.map((r) => ({ reviewId: r.id, title: r.title, project: r.project, state: r.state, since: r.createdAt, ideasWaitingBehindIt: r.held })),
                 plan: n.usage && planUse(n.usage),
             });
         },
@@ -407,7 +412,7 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
     ),
     read(
         "get_week",
-        "A week as the presentation shows it, for \"what did you do this week?\": per project the ideas you dreamt that week with the user's decision (go, deferred, vetoed, open; decidedBy bar: the project's bar let it through at the freeze), what you built (branch, commits, whether the user merged it or it still waits, how to try it, problems), parked and failed builds, failed dreams, and tokens (yours on your own vs the user's, weighted like the budget); also how the week's freeze closed. A week ends when a freeze closes. Leave week out for the running one; earlier ones by the ids in `weeks`.",
+        "A week, for \"what did you do this week?\": per project the ideas you dreamt that week with the user's decision (go, deferred, vetoed, open; decidedBy bar: the project's bar let it through at the freeze), what you built (branch, commits, its review: waiting, merging, approved, declined, changed, reworked; whether it's merged; how to try it; problems), parked and failed builds, failed dreams, and tokens (yours on your own vs the user's, weighted like the budget); the changes the user answered that week (approved means merged; by auto: approved after waiting; by outside: they merged or deleted it themselves); and how the week's freeze closed. A week ends when a freeze closes. Leave week out for the running one; earlier ones by the ids in `weeks`.",
         { week: { type: "integer", description: "A week's id from `weeks` in an earlier answer; the running week if left out" } },
         async (input, { deps, at }) => {
             const id = optInt(input.week, "week");
@@ -432,6 +437,7 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
                         branch: b.branch,
                         commits: b.commits,
                         merge: b.merge,
+                        review: b.review,
                         tryIt: clip(b.tryIt, 600),
                         ...(b.problems.length ? { problems: b.problems } : {}),
                         ...(b.error ? { error: clip(b.error, 200) } : {}),
@@ -441,10 +447,40 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
                     tokens: p.tokens,
                 })),
                 nothingIn: w.quiet,
+                answeredReviews: w.reviews.map((r) => ({ title: r.title, project: r.project, answer: r.state === "reworked" ? "changed" : r.state, by: r.by, at: r.at })),
                 freeze: w.freeze,
                 weeks: listWeeks(deps.store)
                     .slice(0, 6)
                     .map((x) => ({ id: x.id, start: x.start, end: x.end })),
+            });
+        },
+    ),
+    read(
+        "list_reviews",
+        "Changes you built that wait for the user's review, oldest first, and the ones answered lately. Each: reviewId, title, project, branch and commits, how to try it (from your summary), problems (the harness's findings and your PROBLEM: lines), state (waiting, merging; answered: approved = merged, declined, changed = sent back to you, reworked = that rework is done and waits as its own review), what went wrong last time (note), when it's approved by itself if the user set that. A project's next build waits until its change is answered.",
+        {},
+        async (_, { deps }) => {
+            const { waiting, answered } = deps.reviews.list();
+            const short = (r: (typeof waiting)[number]) => ({
+                reviewId: r.id,
+                ideaId: r.proposalId,
+                title: r.title,
+                project: r.project,
+                state: r.state,
+                branch: r.branch,
+                commits: r.commits,
+                since: r.createdAt,
+                ...(r.note ? { note: clip(r.note, 300) } : {}),
+            });
+            return json({
+                waiting: waiting.map((r) => ({
+                    ...short(r),
+                    howToTryIt: clip(r.tryIt, 800),
+                    ...(r.problems.length ? { problems: r.problems } : {}),
+                    ...(r.autoApproveAt ? { approvedByItselfAt: r.autoApproveAt } : {}),
+                    approvingPushes: r.pushOnApprove,
+                })),
+                answered: answered.slice(0, 10).map((r) => ({ ...short(r), decidedBy: r.decidedBy, decidedAt: r.decidedAt, ...(r.comment ? { comment: clip(r.comment, 200) } : {}) })),
             });
         },
     ),
@@ -696,7 +732,44 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
         ctx.deps.aside.keep(id);
         return did(ctx, `Keeping your changes in ${basename(ctx.deps.store.getStash(id)!.repo)} aside`);
     }),
+    act(
+        "approve_review",
+        "Approve a change waiting for review (list_reviews), as its Approve does: it gets merged into the branch it was built from, the tests run, and it's pushed only if the project's setting says so. Only when the user clearly approves it.",
+        { reviewId: { type: "integer" } },
+        ["reviewId"],
+        async (input, ctx) => {
+            const id = int(input.reviewId, "reviewId");
+            await ctx.deps.reviews.approve(id, "you");
+            return did(ctx, `Merging ${reviewTitle(ctx.deps, id)}`);
+        },
+    ),
+    act(
+        "decline_review",
+        "Decline a change waiting for review, as its Decline does: it's dropped. Its branch stays unless deleteBranch is true (only when the user asks for the branch to go; it's deleted on this computer only, never on a remote).",
+        { reviewId: { type: "integer" }, deleteBranch: { type: "boolean" } },
+        ["reviewId"],
+        async (input, ctx) => {
+            const id = int(input.reviewId, "reviewId");
+            const deleteBranch = input.deleteBranch === true;
+            await ctx.deps.reviews.decline(id, deleteBranch);
+            const title = reviewTitle(ctx.deps, id);
+            return did(ctx, deleteBranch ? `Declined ${title} and deleting its branch` : `Declined ${title}`, deleteBranch ? null : { kind: "review", reviewId: id });
+        },
+    ),
+    act(
+        "change_review",
+        "Send a change back with the user's comment on how it's built, as its Change does: the project's next build continues the same branch with that comment. For changing the idea itself before it's built, use rework_idea.",
+        { reviewId: { type: "integer" }, comment: { type: "string", description: "What should change, in the user's words" } },
+        ["reviewId", "comment"],
+        async (input, ctx) => {
+            const id = int(input.reviewId, "reviewId");
+            await ctx.deps.reviews.change(id, typeof input.comment === "string" ? input.comment : "");
+            return did(ctx, `Sent ${reviewTitle(ctx.deps, id)} back to rework`, { kind: "review", reviewId: id });
+        },
+    ),
 ];
+
+const reviewTitle = (deps: TalkDeps, id: number) => deps.store.getProposal(deps.store.getReview(id)?.proposalId ?? -1)?.title ?? "it";
 
 /** Reverses an action through the same services */
 export async function undo(deps: TalkDeps, u: Undo, at = new Date()): Promise<void> {
@@ -727,6 +800,10 @@ export async function undo(deps: TalkDeps, u: Undo, at = new Date()): Promise<vo
                 if (c.projectId === null) deps.config.setCentral(c.path, c.value);
                 else if (deps.store.getProject(c.projectId)) deps.config.setForProject(c.projectId, c.path, c.value);
             }
+            await deps.work.recheck();
+            return;
+        case "review":
+            deps.reviews.reopen(u.reviewId);
             await deps.work.recheck();
     }
 }

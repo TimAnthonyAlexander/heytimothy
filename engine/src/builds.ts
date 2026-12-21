@@ -12,7 +12,7 @@ import type { YeOutcome, YeRunner } from "./ye.ts";
 export class BuildError extends Error {
     constructor(
         message: string,
-        readonly code: "not_found" | "not_go" | "no_repo" | "busy" | "dirty" | "detached" | "recently_used" | "not_back" | "off",
+        readonly code: "not_found" | "not_go" | "no_repo" | "busy" | "dirty" | "detached" | "recently_used" | "not_back" | "off" | "review",
     ) {
         super(message);
     }
@@ -92,9 +92,51 @@ export function buildPrompt(project: Project, proposal: Proposal, branch: string
         ...(first ? ["", first] : []),
         ...(instructions.trim() ? ["", "## The owner's instructions", instructions.trim()] : []),
         "",
-        "End with a short summary for the owner: what you built, anything left undone, and how to try it.",
+        SUMMARY_ASK,
     ].join("\n");
 }
+
+// The owner reviews each change before the next one in the project is built, so the summary is what they test it by
+const SUMMARY_ASK =
+    "End with a short summary for the owner: what you built, anything left undone, and how to try it. If the tests or the typecheck still fail, or something is left undone, add a line starting with PROBLEM: for each.";
+
+/** Lines of Ye's summary that say something is wrong ("PROBLEM: the tests fail") */
+export function summaryProblems(summary: string | null): string[] {
+    if (!summary) return [];
+    return summary
+        .split("\n")
+        .map((l) => l.replace(/^[\s>*_-]*(\*\*|__)?/, "").match(/^PROBLEMS?:?(\*\*|__)?:?\s*(.+)$/)?.[2]?.trim())
+        .filter((l): l is string => !!l && !/^none\.?$/i.test(l));
+}
+
+/** Told to a sent-back build's Ye when its session is still there */
+export function reworkPrompt(before: readonly { readonly repo: string; readonly branch: string }[], branch: string, comment: string, first?: string): string {
+    return [
+        "The owner reviewed your change and sent it back with this comment:",
+        "",
+        ...comment.split("\n").map((l) => `> ${l}`),
+        "",
+        `Continue on your branch \`${branch}\`: switch to it in the repositories you changed, make what they ask for, commit there, and keep to the same instructions as before.`,
+        "",
+        "Every repository is on the owner's branch now:",
+        ...onBranches(before),
+        ...(first ? ["", first] : []),
+        "",
+        "When you're done, switch each back to that branch, with no uncommitted changes.",
+        `${SUMMARY_ASK} The summary is about the whole change as it is now, with its "How to try it" part.`,
+    ].join("\n");
+}
+
+/** Added to a fresh build prompt when a sent-back build's session is gone */
+export const reworkNote = (branch: string, comment: string): string =>
+    [
+        "## Sent back",
+        `An earlier run built this on \`${branch}\`, and the owner reviewed it and sent it back with this comment:`,
+        "",
+        ...comment.split("\n").map((l) => `> ${l}`),
+        "",
+        `That run's session is gone. Look at what's on \`${branch}\` first (its commits over the branch it was built from), then continue on it: make what they ask for and commit there. Your summary is about the whole change as it is now.`,
+    ].join("\n");
 
 const onBranches = (before: readonly { readonly repo: string; readonly branch: string }[]) => before.map((b) => `- ${b.repo}: ${b.branch}`);
 
@@ -147,6 +189,8 @@ export class BuildService {
         private readonly config: SettingsService,
         private readonly runYe: YeRunner,
         private readonly aside: Aside | null = null,
+        // Whether Ye still has a session on disk, so a sent-back build can continue it
+        private readonly sessionKnown: (id: string) => boolean = () => true,
     ) {}
 
     /** Why this proposal can't be built now, or null when it can; starts nothing */
@@ -168,7 +212,17 @@ export class BuildService {
         const settings = this.config.effective(project.id);
         const latest = this.store.latestBuild(proposalId);
         const parked = latest?.status === "paused" ? latest : null;
-        const his = new Set(parked ? [parked.branch, ...parked.branches.map((b) => b.branch)] : []);
+        // You sent its last build back: this one continues that branch with your comment
+        const review = latest?.status === "done" ? this.store.reviewOfBuild(latest.id) : null;
+        const sentBack = review?.state === "changed" ? { review, build: latest! } : null;
+        // One change at a time per project: the next waits until you've answered about the last
+        const waiting = this.store.reviews(["waiting", "merging"]).find((r) => r.projectId === proposal.projectId);
+        if (waiting) throw new BuildError(`${this.store.getProposal(waiting.proposalId)?.title ?? "A change"} waits for your review.`, "review");
+        // One you sent back is the project's next build
+        const first = this.store.reviews(["changed"]).find((r) => r.projectId === proposal.projectId && r.proposalId !== proposalId);
+        if (first) throw new BuildError(`${this.store.getProposal(first.proposalId)?.title ?? "The change you sent back"} goes first: you sent it back.`, "review");
+        const mine = parked ?? sentBack?.build;
+        const his = new Set(mine ? [mine.branch, ...mine.branches.map((b) => b.branch)] : []);
 
         const roots = await Promise.all(project.codeFolders.map(repoRoot));
         const repos = [...new Set(roots.filter((r): r is string => r !== null))];
@@ -191,7 +245,7 @@ export class BuildService {
         }
         // Looked at last: it may have been switched off while git was asked
         if (this.store.getProject(project.id)?.off) throw new BuildError(`${project.name} is switched off.`, "off");
-        return { proposal, project, settings, before, parked, aside: aside ?? null };
+        return { proposal, project, settings, before, parked, sentBack, aside: aside ?? null };
     }
 
     /**
@@ -200,11 +254,14 @@ export class BuildService {
      */
     async start(proposalId: number, opts: { readonly manual: boolean; readonly auto?: boolean }): Promise<Build> {
         if (this.current) throw new BuildError("Timothy is already building something.", "busy");
-        const { proposal, project, settings, before, parked, aside } = await this.preflight(proposalId, opts);
+        const { proposal, project, settings, before, parked, sentBack, aside } = await this.preflight(proposalId, opts);
 
-        const branch = parked?.branch ?? branchFor(settings.build.branchName, proposal);
+        const branch = parked?.branch ?? sentBack?.build.branches[0]?.branch ?? sentBack?.build.branch ?? branchFor(settings.build.branchName, proposal);
         const { model, effort } = settings.models.implementor;
-        const build = this.store.startBuild({ proposalId, projectId: project.id, branch, model, auto: opts.auto });
+        // A rework (or a paused one going on) answers the review you sent back
+        const reviewId = sentBack?.review.id ?? parked?.reviewId ?? null;
+        const comment = sentBack?.review.comment ?? parked?.comment ?? null;
+        const build = this.store.startBuild({ proposalId, projectId: project.id, branch, model, auto: opts.auto, reviewId, comment });
         // Working there again: "it's yours" isn't true anymore
         if (this.handBack?.projectId === project.id) this.handBack = null;
         const started = performance.now();
@@ -214,11 +271,20 @@ export class BuildService {
         const first = setAside ? asideInstructions(setAside.repos, setAside.message) : undefined;
         // Whether the pause left any work on his branch (the wrap-up commits it; nothing to commit, nothing there)
         const committed = !!parked?.branches.some((b) => b.commits > 0);
-        const prompt = parked?.yeSession
-            ? resumePrompt(before, branch, first, committed)
-            : parked && committed
-              ? `${buildPrompt(project, proposal, branch, settings.build.instructions, first)}\n\nAn earlier run of yours on this was paused; its work in progress is committed on \`${branch}\`. Switch to that branch and continue from there.`
-              : buildPrompt(project, proposal, branch, settings.build.instructions, first);
+        // A sent-back build continues Ye's session when Ye still has it, else starts fresh with a note
+        const reworkSession = sentBack?.build.yeSession && this.sessionKnown(sentBack.build.yeSession) ? sentBack.build.yeSession : undefined;
+        const prompt = sentBack
+            ? reworkSession
+                ? reworkPrompt(before, branch, sentBack.review.comment ?? "", first)
+                : `${buildPrompt(project, proposal, branch, settings.build.instructions, first)}\n\n${reworkNote(branch, sentBack.review.comment ?? "")}`
+            : parked?.yeSession
+              ? resumePrompt(before, branch, first, committed)
+              : parked?.comment
+                ? `${buildPrompt(project, proposal, branch, settings.build.instructions, first)}\n\n${reworkNote(branch, parked.comment)}`
+                : parked && committed
+                ? `${buildPrompt(project, proposal, branch, settings.build.instructions, first)}\n\nAn earlier run of yours on this was paused; its work in progress is committed on \`${branch}\`. Switch to that branch and continue from there.`
+                : buildPrompt(project, proposal, branch, settings.build.instructions, first);
+        const session = parked?.yeSession ?? reworkSession;
         const run = { abort: new AbortController(), changed: false, hold: null as Hold | null };
         this.run = run;
         const ye = (prompt: string, timeoutMs: number, resume?: string, signal?: AbortSignal) =>
@@ -251,7 +317,7 @@ export class BuildService {
                 auto: !!opts.auto,
             });
 
-        this.current = ye(prompt, settings.build.maxMinutes * 60_000, parked?.yeSession ?? undefined, run.abort.signal)
+        this.current = ye(prompt, settings.build.maxMinutes * 60_000, session, run.abort.signal)
             .then(async (out) => {
                 record("build", out, started);
                 let wrap: YeOutcome | null = null;
@@ -261,7 +327,11 @@ export class BuildService {
                     wrap = await ye(wrapUpPrompt(before, branch), WRAP_UP_MS, out.sessionId);
                     record("pause", wrap, since);
                 }
-                const looked = await look(before, parked ? branch : undefined).catch((e: Error) => ({ branches: [], problems: [`Couldn't look at the repositories: ${e.message}`] }));
+                const looked = await look(before, parked || reviewId !== null ? branch : undefined).catch((e: Error) => ({
+                    branches: [],
+                    moved: 0,
+                    problems: [`Couldn't look at the repositories: ${e.message}`],
+                }));
                 // Ye's errors may quote a command line: never with a secret in it
                 const problems = [
                     ...(wrap && !wrap.ok ? [`Putting it away went wrong: ${wrap.error}`] : []),
@@ -269,9 +339,11 @@ export class BuildService {
                     ...looked.problems,
                 ].map(maskSecrets);
                 const commits = looked.branches.reduce((n, b) => n + b.commits, 0);
-                const error = out.error ?? (out.ok && commits === 0 ? "Ye made no commits." : undefined);
+                // A rework has the earlier commits on its branch already: it must add some
+                const nothingNew = reviewId !== null && looked.moved === 0;
+                const error = out.error ?? (out.ok && commits === 0 ? "Ye made no commits." : out.ok && nothingNew ? "Ye made no new commits." : undefined);
                 const result = {
-                    ok: out.ok && commits > 0,
+                    ok: out.ok && commits > 0 && !nothingNew,
                     error: error && maskSecrets(error),
                     summary: out.result ? maskSecrets(out.result) : undefined,
                     branches: looked.branches,
@@ -281,7 +353,11 @@ export class BuildService {
                     inputTokens: out.inputTokens + (wrap?.inputTokens ?? 0),
                     outputTokens: out.outputTokens + (wrap?.outputTokens ?? 0),
                 };
-                if (!run.hold) return void this.store.finishBuild(build.id, result);
+                if (!run.hold) {
+                    this.store.finishBuild(build.id, result);
+                    this.reviewAfter(build.id, reviewId, result.ok, result.error);
+                    return;
+                }
                 this.store.parkBuild(build.id, { ...result, ok: false, error: "Paused." }, run.hold);
                 this.handBack = { projectId: project.id, project: project.name, phase: "yours", problems, at: new Date().toISOString() };
             })
@@ -291,6 +367,26 @@ export class BuildService {
                 this.run = null;
             });
         return build;
+    }
+
+    /**
+     * A finished build waits for your review; a rework that worked closes the review it answered,
+     * one that didn't puts that review back in front of you with what went wrong.
+     */
+    private reviewAfter(buildId: number, reviewId: number | null, ok: boolean, error: string | undefined): void {
+        if (ok) {
+            if (reviewId !== null) this.store.updateReview(reviewId, { state: "reworked" });
+            this.store.addReview(buildId);
+            return;
+        }
+        if (reviewId === null) return;
+        const said = error === "Ye made no new commits." ? "it came back without any new commits" : (error ?? "it failed");
+        this.store.updateReview(reviewId, {
+            state: "waiting",
+            decidedAt: null,
+            decidedBy: null,
+            note: `I couldn't finish what you asked for: ${said}. Anything I did commit is on the branch.`,
+        });
     }
 
     /** Pause: stops Ye, has it put its work away, and parks the build until `hold` is over. False when nothing is building */
@@ -313,9 +409,11 @@ export class BuildService {
 // What Ye left behind, as facts: the branches it made or moved (and `keep`, a continued
 // build's branch, even unmoved), and a repo you'd find on another branch or with
 // uncommitted changes
-async function look(before: readonly RepoBefore[], keep?: string): Promise<{ branches: BuiltBranch[]; problems: string[] }> {
+async function look(before: readonly RepoBefore[], keep?: string): Promise<{ branches: BuiltBranch[]; moved: number; problems: string[] }> {
     const branches: BuiltBranch[] = [];
     const problems: string[] = [];
+    // Branches Ye made or moved during this run (not just kept)
+    let moved = 0;
     for (const b of before) {
         const known = new Map(b.branches.split("\n").filter(Boolean).map((l) => l.split(" ") as [string, string]));
         for (const line of (await localBranches(b.repo)).split("\n").filter(Boolean)) {
@@ -323,10 +421,11 @@ async function look(before: readonly RepoBefore[], keep?: string): Promise<{ bra
             if (known.get(name) === sha && name !== keep) continue;
             const commits = Number(await gitOk(b.repo, ["rev-list", "--count", `${b.head}..${name}`]));
             if (commits > 0) branches.push({ repo: b.repo, branch: name, base: b.branch, commits, existed: known.has(name) });
+            if (commits > 0 && known.get(name) !== sha) moved++;
         }
         const on = await currentBranch(b.repo);
         if (on !== b.branch) problems.push(`${b.repo} is on ${on ?? "no branch"}, not ${b.branch}.`);
         if (!(await isClean(b.repo))) problems.push(`${b.repo} has uncommitted changes.`);
     }
-    return { branches, problems };
+    return { branches, moved, problems };
 }

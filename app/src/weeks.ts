@@ -21,7 +21,7 @@ export function useWeeks(): WeekListItem[] | null {
 }
 
 /** The finished weeks worth a look (something happened in them), newest first */
-export const pastWeeks = (weeks: readonly WeekListItem[], max = 3) => weeks.filter((w) => !w.current && w.ideas + w.builds > 0).slice(0, max)
+export const pastWeeks = (weeks: readonly WeekListItem[], max = 3) => weeks.filter((w) => !w.current && w.ideas + w.builds + (w.approved?.length ?? 0) > 0).slice(0, max)
 
 /** A week's page: the running one is the presentation itself */
 export const weekPath = (w: Pick<WeekListItem, 'id' | 'current'>) => (w.current ? '/presentation' : `/presentation/${w.id}`)

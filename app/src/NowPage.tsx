@@ -25,6 +25,7 @@ import {
   oldChangesLine,
   pauseChoicesLabel,
   pauseLinkLabel,
+  reviewAskLine,
   shownDreams,
   speak,
   stashLine,
@@ -178,6 +179,7 @@ function WhenLine({ now, busy, run }: { now: Now; busy: boolean; run: (call: () 
   return (
     <Box sx={line}>
       <span>{whenLine(now.next, new Date(), working)}</span>
+      {now.next.kind === 'review' && <Quiet label="Review" strong onClick={() => navigate('/reviews')} />}
       {now.next.kind === 'paused' ? (
         <Quiet label="Resume" strong disabled={busy} onClick={() => run(engine.resume)} />
       ) : now.next.kind === 'manual' ? (
@@ -227,13 +229,18 @@ export function NowPage() {
   const blocked = now.queue.filter((q) => q.blocked !== null && !now.oldChanges.some((c) => c.projectId === q.proposal.projectId))
   const yours = now.handBack?.phase === 'yours' ? now.handBack : null
   const parked = now.parked.filter((p) => !speech.covers?.includes(p.buildId))
+  // Changes waiting for your review, unless his line already says it
+  const reviews = speech.coversReviews ? [] : (now.reviews ?? [])
 
   const press = (act: Act) => {
     switch (act.kind) {
       case 'add':
         return setCreating(true)
       case 'freeze':
-        return navigate('/freeze')
+        return navigate('/ideas')
+      case 'reviews':
+        if (act.seen) void engine.seenNow().then(setNow, () => {})
+        return navigate('/reviews')
       case 'stop':
         return void run(engine.stopWork)
       case 'work':
@@ -339,9 +346,12 @@ export function NowPage() {
           </Box>
         )}
 
-        {now.failed.length + now.failedDreams.length + blocked.length + now.urgent.length + parked.length + now.oldChanges.length + now.stashes.length + (yours ? 1 : 0) > 0 && (
+        {now.failed.length + now.failedDreams.length + blocked.length + now.urgent.length + parked.length + now.oldChanges.length + now.stashes.length + reviews.length + (yours ? 1 : 0) > 0 && (
           <Box sx={{ mt: 6, width: '100%', maxWidth: 560 }}>
             {yours && <Ask text={handBackLine(yours)} project="" answers={[]} />}
+            {reviews.map((r) => (
+              <Ask key={`r${r.id}`} text={reviewAskLine(r)} project={r.project} answers={r.state === 'merging' ? [] : [{ label: 'Review', run: () => navigate('/reviews') }]} />
+            ))}
             {now.oldChanges.map((c) => (
               <Ask
                 key={`o${c.projectId}`}

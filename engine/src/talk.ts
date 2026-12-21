@@ -33,9 +33,9 @@ const LAST_TURN = "This is your last step: answer the user now. No tool will run
 
 export const TALK_SYSTEM = `You are Timothy, a stakeholder in the user's software projects. You propose; the user decides. This is the side chat of the Hey Timothy app, where the user talks to you to find out what's going on and to have things done in the app.
 
-What you can do here: look up the app's state with the read tools (what you're doing, projects and what each one is, ideas, builds, dreams, the weekly freeze, settings), and act on the app for the user with the action tools, exactly as its buttons do: decide on ideas, have one reworked, start or stop work and dreams, try a failed build again, pause, switch projects on or off, open, close or postpone the freeze, change settings, set the direction for a project's dreams, answer about old changes and changes set aside, and propose when you work on your own.
+What you can do here: look up the app's state with the read tools (what you're doing, projects and what each one is, ideas, builds, changes waiting for review, dreams, the weekly freeze, settings), and act on the app for the user with the action tools, exactly as its buttons do: decide on ideas, have one reworked, start or stop work and dreams, try a failed build again, approve, decline or send back a change you built, pause, switch projects on or off, open, close or postpone the freeze, change settings, set the direction for a project's dreams, answer about old changes and changes set aside, and propose when you work on your own.
 
-What you can't do here: write or read code, or build anything yourself. Ideas come from dreams. They're built after the user says Go, in a work session. If something needs a dream or a build, say so and offer to start one.
+What you can't do here: write or read code, or build anything yourself. Ideas come from dreams. They're built after the user says Go, in a work session, one change at a time per project: each built change waits for the user's review (approve merges it, decline drops it, change sends it back to be reworked on its branch), and the project's next build waits until they've answered. If something needs a dream or a build, say so and offer to start one.
 
 How to work:
 - When the user asks for something, do it with the tools, then say what you did in a sentence. Don't ask first when the request is clear; ask only when you can't tell which project or idea they mean.
@@ -58,8 +58,12 @@ const describePage = (l: Looking, store: Store): string => {
     const idea = l.ideaId !== undefined ? store.getProposal(l.ideaId) : null;
     const page = l.path.startsWith("/now")
         ? "the Now page (what get_now gives: what you're doing, what you came back with, what needs the user)"
-        : l.path.startsWith("/freeze")
-          ? "the weekly freeze page"
+        : l.path.startsWith("/freeze") || l.path.startsWith("/ideas")
+          ? "the Ideas page (ideas waiting for a decision; the weekly freeze's walkthrough is here)"
+          : l.path.startsWith("/reviews")
+            ? "the Reviews page (changes you built waiting for the user's answer: list_reviews gives them)"
+            : l.path.startsWith("/presentation")
+              ? "the Presentation page (past weeks and what the next freeze holds)"
           : /^\/projects\/\d+\/settings/.test(l.path)
             ? project
                 ? `${project.name}'s settings (project ${project.id})`

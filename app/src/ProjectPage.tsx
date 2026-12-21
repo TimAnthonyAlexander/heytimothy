@@ -116,6 +116,9 @@ export function ProjectPage() {
   if (!page || !now) return null
 
   const { project, proposals, dreams, builds } = page
+  // An engine from before reviews sends none
+  const reviewOf = new Map((page.reviews ?? []).map((r) => [r.buildId, r]))
+  const reviewsWaiting = (page.reviews ?? []).filter((r) => r.state === 'waiting' || r.state === 'merging')
   knownRuns.current ??= new Set(dreams.map((d) => d.id))
   firstStep.current ??= here ? (now.trail[0]?.id ?? 0) : 0
 
@@ -125,7 +128,6 @@ export function ProjectPage() {
   const built = proposals.filter((p) => latestBuild.has(p.id) && p.status === 'go')
   const ahead = proposals.filter((p) => p.status === 'go' && !latestBuild.has(p.id))
   const before = proposals.filter((p) => p.status === 'deferred' || p.status === 'vetoed')
-  const toTry = built.filter((p) => latestBuild.get(p.id)!.status === 'done')
   const lastDream = dreams[0]
   const lastDone = dreams.find((d) => d.status === 'done')
   const facts = now.projects.find((p) => p.id === id)
@@ -160,9 +162,10 @@ export function ProjectPage() {
   } else if (open.length > 0) {
     line = `${open.length} ${open.length === 1 ? 'idea waits' : 'ideas wait'} for you.`
     detail = lastDone?.finishedAt ? `From my dream ${timeAgo(lastDone.finishedAt)}.` : undefined
-  } else if (toTry.length > 0) {
-    line = `${toTry.length} ${toTry.length === 1 ? 'branch is' : 'branches are'} ready to try.`
-    detail = 'Merge what you like.'
+  } else if (reviewsWaiting.length > 0) {
+    const title = proposals.find((p) => p.id === reviewsWaiting[0]!.proposalId)?.title
+    line = reviewsWaiting.length === 1 && title ? `${title} is ready for your review.` : `${reviewsWaiting.length} changes are ready for your review.`
+    detail = ahead.length ? `I'll build the next one here once you've answered.` : 'Try it, then approve it, decline it or send it back.'
   } else if (!lastDream) {
     line = `I haven't looked at ${project.name} yet.`
   } else if (facts?.lastChangeAt && (Date.now() - new Date(facts.lastChangeAt).getTime()) / DAY >= QUIET_DAYS) {
@@ -219,15 +222,11 @@ export function ProjectPage() {
               </Pill>
             )}
             {busyElsewhere && elsewhere && !off && <Typography color="textSecondary">I'm busy with {elsewhere} right now.</Typography>}
-            <Link
-              component={RouterLink}
-              to={`/presentation?project=${id}`}
-              color="textSecondary"
-              underline="hover"
-              sx={{ fontSize: '0.8125rem', '&:hover': { color: 'text.primary' } }}
-            >
-              This week in {project.name}
-            </Link>
+            {reviewsWaiting.length > 0 && (
+              <Link component={RouterLink} to="/reviews" color="primary" underline="hover" sx={{ fontSize: '0.8125rem', fontWeight: 600 }}>
+                Review {reviewsWaiting.length === 1 ? 'it' : 'them'}
+              </Link>
+            )}
           </Box>
           {error && (
             <Typography color="error" role="alert" sx={{ mt: 1.5 }}>
@@ -253,7 +252,7 @@ export function ProjectPage() {
       {built.length > 0 && (
         <Section title="Built">
           {built.map((p) => (
-            <IdeaRow key={p.id} p={p} build={latestBuild.get(p.id)} focused={p.id === focus} onChange={() => void load()} />
+            <IdeaRow key={p.id} p={p} build={latestBuild.get(p.id)} review={reviewOf.get(latestBuild.get(p.id)!.id)} focused={p.id === focus} onChange={() => void load()} />
           ))}
         </Section>
       )}

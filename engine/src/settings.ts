@@ -36,6 +36,7 @@ export interface Settings {
     readonly dario: { readonly baseUrl: string };
     readonly models: { readonly talk: ModelChoice; readonly dreamer: ModelChoice; readonly summary: ModelChoice; readonly implementor: ModelChoice; readonly chores: ModelChoice };
     readonly build: { readonly branchName: string; readonly instructions: string; readonly quietMinutes: number; readonly maxMinutes: number };
+    readonly review: { readonly autoApproveHours: number; readonly pushOnApprove: boolean; readonly pushAuto: boolean };
     readonly freeze: {
         readonly weekday: string;
         readonly hour: number;

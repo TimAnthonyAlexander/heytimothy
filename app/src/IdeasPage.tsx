@@ -9,8 +9,9 @@ import { Mark } from './ui/Mark'
 import { Presence } from './ui/Presence'
 import { When } from './ui/When'
 
-// The weekly freeze as a ritual: Timothy goes through what's waiting with you, one idea at
-// a time, says what happens if you leave it, and closes with what the week will hold.
+// Ideas: where you decide on what Timothy dreamt up, any time. During the weekly freeze it's the
+// freeze's ritual: its deadline, and Timothy going through everything waiting with you, one idea
+// at a time, saying what happens if you leave it, closing with what the week will hold.
 
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)'
 const arrive = keyframes`
@@ -225,7 +226,7 @@ function Card({
   )
 }
 
-export function FreezePage() {
+export function IdeasPage() {
   const [data, setData] = useState<FreezeOverview | null>(null)
   const [error, setError] = useState<string>()
   // The walk through: its ideas (taken when it starts, updated with each answer) and where you are

@@ -21,6 +21,8 @@ const EFFORT_FALLBACK: Record<string, string> = { low: 'Low', medium: 'Medium', 
 
 // Numbers that are an hour of the day, picked from a list
 const HOUR_PATHS = new Set(['freeze.hour'])
+// 0 is off: a change waits for you
+const AUTO_APPROVE = 'review.autoApproveHours'
 
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1)
 
@@ -44,6 +46,7 @@ export function valueSaid(s: Setting, v: SettingValue | undefined, all: Setting[
       return s.path === 'freeze.weekday' ? label : lowerFirst(label)
     }
     case 'number':
+      if (s.path === AUTO_APPROVE && Number(v) === 0) return 'off'
       return HOUR_PATHS.has(s.path) ? hourName(Number(v)) : numberSaid(Number(v), s.unit)
     case 'longtext':
       return 'the default text'
@@ -226,6 +229,7 @@ function SingleRow({ setting: s, scope, all, onChange, notes }: RowProps & { set
     control = <HourSelect id={id} value={Number(s.value)} from={s.min ?? 0} to={s.max ?? 23} onChange={set} />
   } else if (s.kind === 'number') {
     control = <NumberInput id={id} value={Number(s.value)} unit={s.unit} onCommit={set} width={s.unit === 'million tokens' ? 72 : 64} />
+    if (s.path === AUTO_APPROVE) note ??= Number(s.value) === 0 ? 'Off: every change waits for you' : `A change you haven't answered after ${numberSaid(Number(s.value), 'hours')} is merged`
   } else if (s.kind === 'longtext') {
     wide = true
     defaultText = scope.project ? 'your central text' : 'the default text'

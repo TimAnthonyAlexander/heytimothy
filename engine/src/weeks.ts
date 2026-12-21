@@ -6,7 +6,7 @@
 import type { Bar, FreezeService } from "./freeze.ts";
 import { git } from "./git.ts";
 import type { SettingsService } from "./settings.ts";
-import type { Build, BuiltBranch, Freeze, Proposal, ProposalKind, ProposalSize, ProposalStatus, Store } from "./store.ts";
+import type { Build, BuiltBranch, Freeze, Proposal, ProposalKind, ProposalSize, ProposalStatus, Review, Store } from "./store.ts";
 import { weighed } from "./usage.ts";
 
 const MINUTE = 60_000;
@@ -134,6 +134,8 @@ export interface WeekBuild {
     readonly tryIt: string | null;
     // Done builds only: whether you merged it
     readonly merge: MergeState | null;
+    // Done builds only: where its review stands
+    readonly review: Review["state"] | null;
     readonly problems: readonly string[];
     readonly error: string | null;
     readonly auto: boolean;
@@ -191,6 +193,8 @@ export interface Week extends WeekSpan {
     readonly projects: readonly WeekProject[];
     // The others, by name: nothing happened there
     readonly quiet: readonly string[];
+    // Changes you answered in the week: approved (merged), declined, sent back
+    readonly reviews: readonly WeekReview[];
     // The freeze that closes the week, and how: what you decided in it and what went ahead on the bar
     readonly freeze: {
         readonly openedAt: string;
@@ -212,6 +216,51 @@ export interface WeekListItem {
     // Ideas dreamt and builds ended in it
     readonly ideas: number;
     readonly builds: number;
+    // What was approved (merged) in it, from the review records; and how many were declined or sent back
+    readonly approved: readonly WeekReview[];
+    readonly declined: number;
+    readonly sentBack: number;
+}
+
+/** A change answered in a week */
+export interface WeekReview {
+    readonly reviewId: number;
+    readonly proposalId: number;
+    readonly projectId: number;
+    readonly project: string;
+    readonly title: string;
+    readonly state: "approved" | "declined" | "changed" | "reworked";
+    // you, auto (after the hours you set), outside (merged or deleted by you outside the app)
+    readonly by: "you" | "auto" | "outside" | null;
+    readonly at: string;
+}
+
+/** The presentation page: the weeks, newest first, and the rough agenda of the coming freeze */
+export interface Presentation {
+    readonly weeks: readonly WeekListItem[];
+    readonly agenda: {
+        // The freeze that's open (until when), or when the next one opens
+        readonly freeze: { readonly open: boolean; readonly at: string };
+        // Ideas waiting for your decision, per project
+        readonly ideas: readonly { readonly projectId: number; readonly project: string; readonly open: number; readonly deferred: number }[];
+        // Changes waiting for your review
+        readonly reviews: readonly { readonly id: number; readonly projectId: number; readonly project: string; readonly title: string }[];
+    };
+}
+
+/** Reviews answered in a span, as a week tells them (a sent-back change counts once, when you sent it back) */
+function weekReviews(store: Store, start: string, end: string | null): WeekReview[] {
+    const names = new Map(store.listProjects().map((p) => [p.id, p.name]));
+    return store.reviewsDecidedBetween(start, end).map((r) => ({
+        reviewId: r.id,
+        proposalId: r.proposalId,
+        projectId: r.projectId,
+        project: names.get(r.projectId) ?? "",
+        title: store.getProposal(r.proposalId)?.title ?? "",
+        state: r.state as WeekReview["state"],
+        by: r.decidedBy,
+        at: r.decidedAt!,
+    }));
 }
 
 export interface WeekDeps {
@@ -225,15 +274,52 @@ const spansOf = (store: Store) => weekSpans(store.freezesInOrder(), store.firstW
 /** Every week, newest first, with how much happened in it */
 export function listWeeks(store: Store): WeekListItem[] {
     return spansOf(store)
-        .map((s) => ({
-            id: s.id,
-            start: s.start,
-            end: s.end,
-            current: s.end === null,
-            ideas: store.proposalsCreatedBetween(s.start, s.end).length,
-            builds: store.buildsBetween(s.start, s.end).length,
-        }))
+        .map((s) => {
+            const reviews = weekReviews(store, s.start, s.end);
+            return {
+                id: s.id,
+                start: s.start,
+                end: s.end,
+                current: s.end === null,
+                ideas: store.proposalsCreatedBetween(s.start, s.end).length,
+                builds: store.buildsBetween(s.start, s.end).length,
+                approved: reviews.filter((r) => r.state === "approved"),
+                declined: reviews.filter((r) => r.state === "declined").length,
+                // A change sent back is "reworked" once its rework is done
+                sentBack: reviews.filter((r) => r.state === "changed" || r.state === "reworked").length,
+            };
+        })
         .reverse();
+}
+
+/** What the Presentation page shows: past weeks with what was merged, and what the coming freeze holds */
+export function presentation(deps: WeekDeps, at = new Date()): Presentation {
+    const { store, freeze } = deps;
+    const open = store.openFreeze();
+    const waiting = store.proposalsWithStatus(["open", "deferred"]);
+    const off = store.offProjects();
+    return {
+        weeks: listWeeks(store),
+        agenda: {
+            freeze: open ? { open: true, at: open.closesAt } : { open: false, at: freeze.nextAt(at).toISOString() },
+            ideas: store
+                .listProjects()
+                .filter((p) => !off.has(p.id))
+                .map((p) => ({
+                    projectId: p.id,
+                    project: p.name,
+                    open: waiting.filter((x) => x.projectId === p.id && x.status === "open").length,
+                    deferred: waiting.filter((x) => x.projectId === p.id && x.status === "deferred").length,
+                }))
+                .filter((x) => x.open + x.deferred > 0),
+            reviews: store.reviews(["waiting", "merging"]).map((r) => ({
+                id: r.id,
+                projectId: r.projectId,
+                project: store.getProject(r.projectId)?.name ?? "",
+                title: store.getProposal(r.proposalId)?.title ?? "",
+            })),
+        },
+    };
 }
 
 /** One week in full; `id` "current" is the running one. Null for a week that doesn't exist */
@@ -280,6 +366,7 @@ export async function week(deps: WeekDeps, id: number | "current", at = new Date
                 summary: rest,
                 tryIt: steps,
                 merge: await buildMerge(b, check),
+                review: store.reviewOfBuild(b.id)?.state ?? null,
                 problems: b.problems,
                 error: b.error,
                 auto: !!b.auto,
@@ -342,6 +429,7 @@ export async function week(deps: WeekDeps, id: number | "current", at = new Date
         // What he built first, then where he had ideas, then the rest (a failed dream), each by name
         projects: perProject.filter(busy).sort((a, b) => Number(b.builds.length > 0) - Number(a.builds.length > 0) || Number(b.ideas.length > 0) - Number(a.ideas.length > 0)),
         quiet: perProject.filter((p) => !busy(p)).map((p) => p.name),
+        reviews: weekReviews(store, start, end),
         freeze: f && {
             openedAt: f.openedAt,
             closesAt: f.closesAt,

@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { Box, Link } from '@mui/material'
 import { Link as RouterLink } from 'react-router'
-import type { Need, Now, Schedule, Step, Tally } from './engine'
+import type { Need, Now, ReviewView, Schedule, Step, Tally, WeekListItem } from './engine'
 import { when, When } from './ui/When'
 
 // What Timothy says on the Now page, in his own words, from the facts the engine has.
@@ -29,6 +29,8 @@ export type Act =
   | { kind: 'work' | 'stop'; label: string; quiet: boolean; disabled?: boolean }
   | { kind: 'dream'; projectId: number; label: string; quiet: boolean }
   | { kind: 'freeze' | 'add' | 'seen'; label: string; quiet: boolean }
+  // To the Reviews page; `seen`: what he came back with stops being news too
+  | { kind: 'reviews'; label: string; quiet: boolean; seen?: boolean }
 
 export type Speech = {
   line: string
@@ -38,6 +40,8 @@ export type Speech = {
   act: Act
   // Paused builds this already talks about, so the list below doesn't say it again
   covers?: number[]
+  // It already talks about the changes waiting for your review
+  coversReviews?: boolean
 }
 
 export function speak(state: Now, at = Date.now()): Speech {
@@ -104,6 +108,27 @@ export function speak(state: Now, at = Date.now()): Speech {
             ),
           focus: first?.id ?? null,
           act: { kind: 'work', label: ready.length === 1 ? `Build ${ready[0]!.proposal.title}` : ready.length === 2 ? 'Build both' : `Build all ${ready.length}`, quiet: false },
+        }
+      }
+      // What he'd build next waits behind your review: that's what he asks for
+      // (An engine from before reviews has none)
+      const reviews = (state.reviews ?? []).filter((r) => r.state === 'waiting')
+      if (reviews.length > 0) {
+        const first = reviews[0]!
+        const held = reviews.filter((r) => r.held > 0)
+        return {
+          line: reviews.length === 1 ? `${first.title} is ready for your review.` : `${reviews.length} changes are ready for your review.`,
+          detail:
+            held.length === 1
+              ? `I'll build ${held[0]!.project}'s next change once you've answered.`
+              : held.length > 1
+                ? `I'll build the next change in ${names(held.map((r) => r.project))} once you've answered.`
+                : reviews.length === 1
+                  ? `In ${first.project}. Try it, then approve it, decline it or send it back.`
+                  : 'Try them, then approve, decline or send each back.',
+          focus: first.projectId,
+          act: { kind: 'reviews', label: reviews.length === 1 ? 'Review it' : 'Review them', quiet: false },
+          coversReviews: true,
         }
       }
       if (state.projects.length === 0) {
@@ -216,6 +241,8 @@ export function whenLine(next: Now['next'], at = new Date(), working = false): R
     case 'waiting':
       if (!next.changes) return `I'll start once you leave ${names(next.projects)}`
       return `${names(next.projects)} ${next.projects.length === 1 ? 'has' : 'have'} your uncommitted changes, so I'll wait`
+    case 'review':
+      return reviewWhenLine(next.projects)
     case 'nothing':
       return 'Nothing to do on my own for now'
     case 'soon':
@@ -374,11 +401,15 @@ function cameBack(state: Now): Speech | null {
   if (build) {
     const commits = build.build.branches.reduce((n, b) => n + b.commits, 0)
     const branch = build.build.branches[0]?.branch ?? build.build.branch
+    // Answered meanwhile (in Reviews or Talk): just the news, with Done
+    const open = (state.reviews ?? []).filter((r) => r.state === 'waiting')
+    const waiting = open.some((r) => r.projectId === build.build.projectId)
     return {
       line: `I built ${build.title} for ${build.project}.`,
-      detail: `${count(commits, 'commit', 'commits')} on ${branch}. Try it, and merge it if you like it.`,
+      detail: waiting ? `${count(commits, 'commit', 'commits')} on ${branch}. It waits for your review.` : `${count(commits, 'commit', 'commits')} on ${branch}.`,
       focus: build.build.projectId,
-      act: done,
+      act: waiting ? { kind: 'reviews', label: 'Review it', quiet: false, seen: true } : done,
+      coversReviews: waiting && open.length === 1,
     }
   }
   if (ideas.length > 0) {
@@ -537,91 +568,63 @@ export function weekLabel(start: string, end: string | null): string {
   return `${shortDate(from)} – ${sameMonth ? to.getDate() : shortDate(to)}`
 }
 
-type Totals = { ideas: number; goYou: number; built: number; builtFromWeek: number }
-
-/** The presentation's opening: "This week I had 9 ideas, you said go to 3, and I built 2 of them." */
-export function openingLine(t: Totals, current: boolean): string {
-  const when = current ? 'This week' : 'That week'
-  const built = t.builtFromWeek === t.built && t.goYou > 0 ? `${t.built} of them` : count(t.built, 'change', 'changes')
-  if (t.ideas === 0 && t.built === 0) return current ? 'Nothing to show yet this week.' : 'Nothing came of that week.'
-  if (t.ideas === 0) return `${when} I built ${count(t.built, 'change', 'changes')}.`
-  const ideas = `${when} I had ${count(t.ideas, 'idea', 'ideas')}`
-  if (t.goYou > 0 && t.built > 0) return `${ideas}, you said go to ${t.goYou}, and I built ${built}.`
-  if (t.goYou > 0) return `${ideas} and you said go to ${t.goYou}.`
-  if (t.built > 0) return `${ideas} and built ${built}.`
-  return `${ideas}.`
+/** A past week in one gray line, from what you answered in it: "Merged Funnel analytics in Lairner and Menu in Cafe." */
+export function weekLine(w: Pick<WeekListItem, 'approved' | 'declined' | 'sentBack' | 'ideas' | 'builds'>): string {
+  const byProject = new Map<string, string[]>()
+  for (const r of w.approved) byProject.set(r.project, [...(byProject.get(r.project) ?? []), r.title])
+  const merged = [...byProject].map(([project, titles]) => `${names(titles)} in ${project}`)
+  const rest = [w.declined > 0 && `declined ${w.declined}`, w.sentBack > 0 && `sent ${w.sentBack} back`].filter((p): p is string => !!p)
+  if (merged.length) return `Merged ${names(merged)}.${rest.length ? ` You ${names(rest)}.` : ''}`
+  if (rest.length) return `Nothing merged. You ${names(rest)}.`
+  if (w.ideas + w.builds > 0) return `Nothing merged. ${count(w.ideas, 'idea', 'ideas')}, ${count(w.builds, 'build', 'builds')}.`
+  return 'Nothing happened.'
 }
 
-/** Under the opening, what still needs you: ideas to decide, branches to merge */
-export function openingDetail(t: { open: number; waiting: number }, current: boolean): string | null {
-  const parts = [
-    t.open > 0 && (current ? `${count(t.open, 'idea waits', 'ideas wait')} for your answer` : `${count(t.open, 'idea was', 'ideas were')} left open`),
-    t.waiting > 0 && `${count(t.waiting, 'branch waits', 'branches wait')} for you to merge`,
-  ].filter((p): p is string => !!p)
-  if (!parts.length) return null
-  const text = names(parts)
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`
+// Reviews: a change he built, waiting for your answer
+
+/** The when line, when what's left to build waits behind a review */
+export function reviewWhenLine(projects: readonly { project: string; title: string }[]): string {
+  if (projects.length === 1) return `${projects[0]!.project} waits for your review of ${projects[0]!.title}`
+  return `${names(projects.map((p) => p.project))} wait for your reviews`
 }
 
-/** The tokens of a week, his own and yours: "I used 1.2M tokens on my own and 45K on what you started." */
-export function tokensLine(t: { auto: number; yours: number }, current: boolean): string | null {
-  if (t.auto + t.yours === 0) return null
-  const used = current ? "I've used" : 'I used'
-  if (t.yours === 0) return `${used} ${tokensSaid(t.auto)} tokens on my own.`
-  if (t.auto === 0) return `${used} ${tokensSaid(t.yours)} tokens on what you started.`
-  return `${used} ${tokensSaid(t.auto)} tokens on my own and ${tokensSaid(t.yours)} on what you started.`
+/** A change waiting for your review, on the Now page */
+export function reviewAskLine(r: Now['reviews'][number]): string {
+  if (r.state === 'merging') return `I'm merging ${r.title}.`
+  return r.held > 0 ? `${r.title} is ready for your review. The next change waits for it.` : `${r.title} is ready for your review.`
 }
 
-/** What you decided about an idea, in a word or two */
-export function decisionWord(i: { status: string; decidedBy: 'you' | 'bar' | null }): string {
-  if (i.status === 'go') return i.decidedBy === 'bar' ? 'Went ahead on the bar' : 'Go'
-  if (i.status === 'deferred') return 'Deferred'
-  if (i.status === 'vetoed') return 'Vetoed'
-  return 'Open'
-}
-
-export const BAR_SAID: Record<string, string> = {
-  nothing: 'nothing without you',
-  minor_fixes: 'only minor fixes',
-  small_features: 'small fixes and features',
-  anything: "anything that doesn't break things",
-}
-
-/** Whether you merged a build's branch, said after its commits */
-export function mergeSaid(merge: string | null): string | null {
-  switch (merge) {
-    case 'merged':
-      return 'Merged'
+/** Where an answered review stands, in a few words: "Approved and merged into main · pushed" */
+export function reviewStateSaid(r: Pick<ReviewView, 'state' | 'decidedBy' | 'pushed' | 'branchState' | 'comment'> & { branches: { base: string }[] }): string {
+  const bases = names([...new Set(r.branches.map((b) => b.base))]) || 'its branch'
+  switch (r.state) {
     case 'waiting':
-      return 'Waiting for you to merge'
-    case 'gone':
-      return 'The branch is gone'
-    default:
-      return null
+      return 'Waits for your review'
+    case 'merging':
+      return `Merging into ${bases}…`
+    case 'approved':
+      if (r.decidedBy === 'outside') return `You merged it into ${bases} yourself`
+      return `${r.decidedBy === 'auto' ? 'Approved by itself' : 'Approved'} and merged into ${bases}${r.pushed ? ', pushed' : ''}`
+    case 'declined':
+      if (r.decidedBy === 'outside') return 'Its branch is gone'
+      return r.branchState === 'deleted' ? 'Declined, branch deleted' : r.branchState === 'deleting' ? 'Declined, deleting the branch…' : 'Declined, branch kept'
+    case 'changed':
+      return r.comment ? `Sent back: “${r.comment.length > 80 ? `${r.comment.slice(0, 80)}…` : r.comment}”` : 'Sent back'
+    case 'reworked':
+      return 'Sent back and reworked'
   }
 }
 
-/** A failed build under its own title, so without naming it again */
-export function failedSaid(error: string | null): string {
-  const minutes = error?.match(/^Stopped after (\d+) minutes/)?.[1]
-  if (minutes) return `It ran out of time after ${minutes} minutes.`
-  if (error === 'Ye made no commits.') return 'It came back without any commits.'
-  return `It didn't build. ${shortPath(error ?? '')}`.trim()
+/** When it's approved by itself, or why not */
+export function autoLine(r: Pick<ReviewView, 'autoApproveAt' | 'autoHeld'>, at = new Date()): string | null {
+  if (r.autoHeld) return r.autoHeld
+  if (!r.autoApproveAt) return null
+  const t = new Date(r.autoApproveAt)
+  return t <= at ? 'It gets approved by itself soon, unless you answer.' : `It gets approved by itself ${when(r.autoApproveAt, at).phrase}, unless you answer.`
 }
 
-/** A project's tokens of the week, in a small gray line: "1.8M tokens on my own · 47K on what you started" */
-export function projectTokens(t: { auto: number; yours: number }): string | null {
-  const parts = [t.auto > 0 && `${tokensSaid(t.auto)} on my own`, t.yours > 0 && `${tokensSaid(t.yours)} on what you started`].filter((p): p is string => !!p)
-  if (!parts.length) return null
-  parts[0] = parts[0]!.replace(/^(\S+) /, '$1 tokens ')
-  return parts.join(' · ')
-}
-
-/** Projects with nothing this week, in one gray line */
-export function quietLine(quiet: readonly string[], current: boolean): string | null {
-  if (!quiet.length) return null
-  return `Nothing in ${names(quiet)} ${current ? 'this' : 'that'} week.`
-}
+/** What Approve does, in gray after it */
+export const approveSaid = (bases: readonly string[], push: boolean) => `Merges it into ${names([...new Set(bases)]) || 'its branch'}${push ? ' and pushes' : ''}`
 
 /** A build that can't start, as he'd tell you */
 export function blockedLine(title: string, reason: string): string {

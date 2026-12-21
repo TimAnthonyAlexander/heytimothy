@@ -4,19 +4,17 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { Now, Schedule } from './engine'
 import {
   currentStepLine,
-  decisionWord,
   elapsedSaid,
   hourSaid,
   pauseChoicesLabel,
   pauseLinkLabel,
   tallyLine,
-  openingDetail,
-  openingLine,
-  quietLine,
   resetSaid,
+  reviewAskLine,
+  reviewStateSaid,
   speak,
-  tokensLine,
   tokensSaid,
+  weekLine,
   untilSaid,
   usageLine,
   weekLabel,
@@ -114,6 +112,7 @@ const idle = (over: Partial<Now>): Now => ({
   stashes: [],
   intro: false,
   usage: null,
+  reviews: [],
   ...over,
 })
 
@@ -227,29 +226,49 @@ describe('what he says', () => {
   })
 })
 
-describe('the presentation', () => {
-  const t = (ideas: number, goYou: number, built: number, builtFromWeek = built) => ({ ideas, goYou, built, builtFromWeek })
+describe('reviews', () => {
+  const waiting = (title: string, project: string, held = 0, projectId = 1) => ({ id: projectId, projectId, project, title, state: 'waiting' as const, createdAt: '2026-12-21T10:00:00Z', held })
 
-  test('the opening line from the counts', () => {
-    expect(openingLine(t(9, 3, 2), true)).toBe('This week I had 9 ideas, you said go to 3, and I built 2 of them.')
-    expect(openingLine(t(9, 3, 2, 1), true)).toBe('This week I had 9 ideas, you said go to 3, and I built 2 changes.')
-    expect(openingLine(t(1, 1, 0), false)).toBe('That week I had 1 idea and you said go to 1.')
-    expect(openingLine(t(4, 0, 1, 0), true)).toBe('This week I had 4 ideas and built 1 change.')
-    expect(openingLine(t(4, 0, 0), true)).toBe('This week I had 4 ideas.')
-    expect(openingLine(t(0, 0, 2, 0), true)).toBe('This week I built 2 changes.')
-    expect(openingLine(t(0, 0, 0), true)).toBe('Nothing to show yet this week.')
-    expect(openingLine(t(0, 0, 0), false)).toBe('Nothing came of that week.')
+  test('the when line says whose review he waits for', () => {
+    expect(whenLine({ kind: 'review', projects: [{ project: 'Lairner', title: 'Funnel analytics' }] })).toBe('Lairner waits for your review of Funnel analytics')
+    expect(
+      whenLine({
+        kind: 'review',
+        projects: [
+          { project: 'Lairner', title: 'A' },
+          { project: 'Ollie', title: 'B' },
+        ],
+      }),
+    ).toBe('Lairner and Ollie wait for your reviews')
   })
 
-  test('what still needs you, the tokens, the decisions, the quiet projects', () => {
-    expect(openingDetail({ open: 2, waiting: 1 }, true)).toBe('2 ideas wait for your answer and 1 branch waits for you to merge.')
-    expect(openingDetail({ open: 1, waiting: 0 }, false)).toBe('1 idea was left open.')
-    expect(openingDetail({ open: 0, waiting: 0 }, true)).toBeNull()
-    expect(tokensLine({ auto: 1_200_000, yours: 45_000 }, false)).toBe('I used 1.2M tokens on my own and 45K on what you started.')
-    expect(tokensLine({ auto: 0, yours: 0 }, true)).toBeNull()
-    expect(decisionWord({ status: 'go', decidedBy: 'bar' })).toBe('Went ahead on the bar')
-    expect(decisionWord({ status: 'open', decidedBy: null })).toBe('Open')
-    expect(quietLine(['Lairner', 'Ollie'], true)).toBe('Nothing in Lairner and Ollie this week.')
+  test('with nothing to build, he asks for the review, and offers no Build for that project', () => {
+    const s = speak(idle({ reviews: [waiting('Funnel analytics', 'Lairner', 1)] }))
+    expect(s.line).toBe('Funnel analytics is ready for your review.')
+    expect(s.detail).toBe("I'll build Lairner's next change once you've answered.")
+    expect(s.act).toMatchObject({ kind: 'reviews', label: 'Review it' })
+    expect(s.coversReviews).toBe(true)
+    expect(reviewAskLine(waiting('Funnel analytics', 'Lairner', 2))).toBe('Funnel analytics is ready for your review. The next change waits for it.')
+  })
+
+  test('where an answered one stands', () => {
+    const r = { decidedBy: 'you' as const, pushed: false, branchState: null, comment: null, branches: [{ base: 'main' }] }
+    expect(reviewStateSaid({ ...r, state: 'approved' })).toBe('Approved and merged into main')
+    expect(reviewStateSaid({ ...r, state: 'approved', decidedBy: 'auto', pushed: true })).toBe('Approved by itself and merged into main, pushed')
+    expect(reviewStateSaid({ ...r, state: 'declined' })).toBe('Declined, branch kept')
+    expect(reviewStateSaid({ ...r, state: 'declined', branchState: 'deleted' })).toBe('Declined, branch deleted')
+    expect(reviewStateSaid({ ...r, state: 'changed', comment: 'Percentages' })).toBe('Sent back: “Percentages”')
+  })
+})
+
+describe('the presentation', () => {
+  test('a week in one line, from what was merged', () => {
+    const r = (title: string, project: string) => ({ reviewId: 1, proposalId: 1, projectId: 1, project, title, state: 'approved' as const, by: 'you' as const, at: '' })
+    expect(weekLine({ approved: [r('Funnel analytics', 'Lairner'), r('Streaks', 'Lairner'), r('Menu', 'Cafe')], declined: 1, sentBack: 0, ideas: 3, builds: 4 })).toBe(
+      'Merged Funnel analytics and Streaks in Lairner and Menu in Cafe. You declined 1.',
+    )
+    expect(weekLine({ approved: [], declined: 0, sentBack: 2, ideas: 0, builds: 2 })).toBe('Nothing merged. You sent 2 back.')
+    expect(weekLine({ approved: [], declined: 0, sentBack: 0, ideas: 4, builds: 1 })).toBe('Nothing merged. 4 ideas, 1 build.')
   })
 
   test("a week's dates; the engine's end is a moment past the close", () => {

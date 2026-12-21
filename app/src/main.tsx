@@ -2,12 +2,13 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { CssBaseline, ThemeProvider } from '@mui/material'
 import { createHashRouter, Navigate, RouterProvider } from 'react-router'
-import { FreezePage } from './FreezePage'
+import { IdeasPage } from './IdeasPage'
 import { NowPage } from './NowPage'
 import { PresentationPage } from './PresentationPage'
 import { ProjectLayout } from './ProjectLayout'
 import { ProjectPage } from './ProjectPage'
 import { ProjectSettingsPage } from './ProjectSettings'
+import { ReviewsPage } from './ReviewsPage'
 import { SettingsPage } from './SettingsPage'
 import { Shell, type RouteHandle } from './Shell'
 import { MODE_STORAGE_KEY, theme } from './theme'
@@ -25,8 +26,12 @@ const router = createHashRouter([
     children: [
       { index: true, element: <Navigate to="/now" replace /> },
       { path: 'now', element: <NowPage />, handle: { title: 'Now' } satisfies RouteHandle },
-      { path: 'freeze', element: <FreezePage />, handle: { title: 'Weekly freeze' } satisfies RouteHandle },
-      // The running week; a finished one by its id (the freeze that closed it)
+      // Undecided ideas, and the weekly freeze's walkthrough while it's open
+      { path: 'ideas', element: <IdeasPage />, handle: { title: 'Ideas' } satisfies RouteHandle },
+      // The freeze used to have a page of its own
+      { path: 'freeze', element: <Navigate to="/ideas" replace /> },
+      { path: 'reviews', element: <ReviewsPage />, handle: { title: 'Reviews' } satisfies RouteHandle },
+      // Past weeks and what the next freeze holds; a week's id lights its row
       { path: 'presentation/:week?', element: <PresentationPage />, handle: { title: 'Presentation' } satisfies RouteHandle },
       { path: 'money', ...page('Money', "Your projects' allowances and what Timothy spent show up here.") },
       // Each section of Settings has its own address; /settings opens the first

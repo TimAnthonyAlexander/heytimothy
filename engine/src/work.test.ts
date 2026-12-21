@@ -68,13 +68,15 @@ describe("start working", () => {
     test("builds the queue oldest Go first, skips a blocked one, then stops", async () => {
         const jobs: YeJob[] = [];
         const deps = testDeps({}, "t", committingYe(jobs));
-        const shop = addProject(deps, "Shop", [await makeRepo()], [idea("Wishlist"), idea("Search")]);
+        // One change at a time per project, so Wishlist is in a project of its own
+        const shop = addProject(deps, "Shop", [await makeRepo()], [idea("Search")]);
+        const cafe = addProject(deps, "Cafe", [await makeRepo()], [idea("Wishlist")]);
         const dirty = await makeRepo();
         const blog = addProject(deps, "Blog", [dirty], [idea("Comments")]);
         writeFileSync(join(dirty, "mine.ts"), "mine");
-        goAt(deps, shop.proposals[1]!, "2026-12-01T10:00:00Z");
+        goAt(deps, shop.proposals[0]!, "2026-12-01T10:00:00Z");
         goAt(deps, blog.proposals[0]!, "2026-12-02T10:00:00Z");
-        goAt(deps, shop.proposals[0]!, "2026-12-03T10:00:00Z");
+        goAt(deps, cafe.proposals[0]!, "2026-12-03T10:00:00Z");
 
         const before = await deps.work.now();
         expect(before.queue.map((q) => [q.proposal.title, q.blocked !== null])).toEqual([
@@ -93,7 +95,11 @@ describe("start working", () => {
         expect(after.session).toBeNull();
         expect(after.queue.map((q) => q.proposal.title)).toEqual(["Comments"]);
         // Nothing left that can be built: the button offers dreaming instead
-        expect(after.button).toEqual({ action: "dream", count: 2, disabled: null });
+        expect(after.button).toEqual({ action: "dream", count: 3, disabled: null });
+        expect(after.reviews.map((r) => [r.title, r.held])).toEqual([
+            ["Search", 0],
+            ["Wishlist", 0],
+        ]);
     });
 
     test("Stop lets the running build finish, then ends", async () => {
@@ -122,7 +128,10 @@ describe("start working", () => {
         release();
         await deps.work.settled();
         expect(jobs.map(titleOf)).toEqual(["One"]);
-        expect((await deps.work.now()).queue.map((q) => q.proposal.title)).toEqual(["Two", "Comments"]);
+        // Two waits for your review of One
+        const after = await deps.work.now();
+        expect(after.queue.map((q) => q.proposal.title)).toEqual(["Comments"]);
+        expect(after.reviews).toMatchObject([{ title: "One", project: "Shop", held: 1 }]);
     });
 
     test("while Ye builds, its steps show on the Now page in plain words, newest first, with a tally; they're gone when it's done", async () => {
@@ -168,8 +177,9 @@ describe("start working", () => {
     test("a freeze that opens mid-session ends it after the current build; nothing starts during a freeze", async () => {
         const { ye, jobs, release } = gatedYe();
         const deps = testDeps({}, "t", ye);
-        const { proposals } = addProject(deps, "Shop", [await makeRepo()], [idea("One"), idea("Two")]);
-        proposals.forEach((p, i) => goAt(deps, p, `2026-12-0${i + 1}T10:00:00Z`));
+        const shop = addProject(deps, "Shop", [await makeRepo()], [idea("One")]);
+        const cafe = addProject(deps, "Cafe", [await makeRepo()], [idea("Two")]);
+        [...shop.proposals, ...cafe.proposals].forEach((p, i) => goAt(deps, p, `2026-12-0${i + 1}T10:00:00Z`));
 
         await deps.work.start("work");
         await until(() => jobs.length === 1);
@@ -329,8 +339,9 @@ describe("pause", () => {
     test("pausing mid-session acts like Stop; the buttons still start work while paused", async () => {
         const { ye, jobs, release } = gatedYe();
         const deps = testDeps({}, "t", ye);
-        const { proposals } = addProject(deps, "Shop", [await makeRepo()], [idea("One"), idea("Two")]);
-        proposals.forEach((p, i) => goAt(deps, p, `2026-12-0${i + 1}T10:00:00Z`));
+        const shop = addProject(deps, "Shop", [await makeRepo()], [idea("One")]);
+        const cafe = addProject(deps, "Cafe", [await makeRepo()], [idea("Two")]);
+        [...shop.proposals, ...cafe.proposals].forEach((p, i) => goAt(deps, p, `2026-12-0${i + 1}T10:00:00Z`));
 
         await deps.work.start("work");
         await until(() => jobs.length === 1);

@@ -186,7 +186,7 @@ describe("ye", () => {
 
     test("the prompt names the branch, every folder and the owner's instructions; none, no section", () => {
         const p = buildPrompt(project, proposal, "timothy/2-t", DEFAULT_BUILD_INSTRUCTIONS);
-        for (const s of ["`timothy/2-t`", "- /code/api", "- /code/web", "- /docs", "## The owner's instructions", "push that branch"]) expect(p).toContain(s);
+        for (const s of ["`timothy/2-t`", "- /code/api", "- /code/web", "- /docs", "## The owner's instructions", "Don't push anything", "PROBLEM:"]) expect(p).toContain(s);
         expect(buildPrompt(project, proposal, "b", "  ")).not.toContain("instructions");
     });
 

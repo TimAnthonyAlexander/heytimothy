@@ -98,6 +98,8 @@ export type Next =
     | { readonly kind: "waiting"; readonly projects: readonly string[]; readonly changes: boolean }
     // What's left to do is in projects whose daily budget is used up; `at`: when he may go on (tomorrow, in his hours)
     | { readonly kind: "budget"; readonly projects: readonly string[]; readonly at: string | null }
+    // What's left to build waits behind a change you haven't reviewed yet, per project
+    | { readonly kind: "review"; readonly projects: readonly { readonly project: string; readonly title: string }[] }
     | { readonly kind: "nothing" }
     // Within the minute
     | { readonly kind: "soon" };
@@ -158,6 +160,19 @@ export interface Now {
     readonly intro: boolean;
     // Your plan's windows as dario last read them, with the limits he holds to now
     readonly usage: (UsageView & { readonly limits: { readonly fiveHour: number; readonly week: number } }) | null;
+    // Changes waiting for your review, oldest first; `held`: Go'd ideas in that project waiting behind it
+    readonly reviews: readonly ReviewWaiting[];
+}
+
+/** A change waiting for your review, and what waits behind it */
+export interface ReviewWaiting {
+    readonly id: number;
+    readonly projectId: number;
+    readonly project: string;
+    readonly title: string;
+    readonly state: "waiting" | "merging";
+    readonly createdAt: string;
+    readonly held: number;
 }
 
 // How long "lairner is yours" stays: on the Now page, and in the widget before it goes
@@ -196,19 +211,56 @@ export class WorkService {
         private readonly aside: Aside | null = null,
     ) {}
 
-    /** Go'd proposals in projects that are on, waiting for a build: paused builds first (oldest pause first), then oldest Go first */
+    /**
+     * Go'd proposals in projects that are on, waiting for a build: paused builds first (oldest
+     * pause first), then ones you sent back, then oldest Go first. One change at a time per
+     * project: while a change there waits for your review, nothing there is in the queue, and
+     * one you sent back goes before the rest of its project.
+     */
     queue(): Proposal[] {
+        const { queue, holds } = this.lined();
+        return queue.filter((p) => holds(p) === null);
+    }
+
+    /** The queue as it would be without reviews, and what holds each item back (a review waiting, or one sent back going first) */
+    private lined(): { readonly queue: Proposal[]; readonly holds: (p: Proposal) => number | null } {
         const latest = new Map(this.store.latestBuilds().map((b) => [b.proposalId, b]));
         const go = this.goInProjectsOn();
+        const open = this.store.reviews(["waiting", "merging", "changed"]);
+        const sentBack = new Set(open.filter((r) => r.state === "changed").map((r) => r.proposalId));
         const pausedAt = (p: Proposal) => latest.get(p.id)!.finishedAt ?? "";
         const parked = go.filter((p) => latest.get(p.id)?.status === "paused").sort((a, b) => pausedAt(a).localeCompare(pausedAt(b)));
+        // Sent back and its rework not begun yet: its latest build is still the one you reviewed
+        const changed = go.filter((p) => sentBack.has(p.id) && latest.get(p.id)?.status === "done");
         const waiting = go
             .filter((p) => {
                 const b = latest.get(p.id);
                 return !b || (b.status === "failed" && b.requeued);
             })
             .sort((a, b) => (a.decidedAt ?? "").localeCompare(b.decidedAt ?? "") || a.id - b.id);
-        return [...parked, ...waiting];
+        const holds = (p: Proposal): number | null => {
+            const review = open.find((r) => r.projectId === p.projectId && r.state !== "changed");
+            if (review) return review.id;
+            return open.find((r) => r.projectId === p.projectId && r.state === "changed" && r.proposalId !== p.id)?.id ?? null;
+        };
+        return { queue: [...parked, ...changed, ...waiting], holds };
+    }
+
+    /** Changes waiting for your review, each with how many Go'd ideas in its project wait behind it */
+    reviewsWaiting(): ReviewWaiting[] {
+        const { queue, holds } = this.lined();
+        const off = this.store.offProjects();
+        return this.store
+            .reviews(["waiting", "merging"])
+            .map((r) => ({
+                id: r.id,
+                projectId: r.projectId,
+                project: this.store.getProject(r.projectId)?.name ?? "",
+                title: this.store.getProposal(r.proposalId)?.title ?? "",
+                state: r.state as "waiting" | "merging",
+                createdAt: r.createdAt,
+                held: off.has(r.projectId) ? 0 : queue.filter((p) => holds(p) === r.id).length,
+            }));
     }
 
     private goInProjectsOn(): Proposal[] {
@@ -465,7 +517,8 @@ export class WorkService {
         const go = new Map(this.store.proposalsWithStatus(["go"]).map((p) => [p.id, p]));
         const failed = this.store
             .latestBuilds()
-            .filter((b) => b.status === "failed" && !b.requeued && go.has(b.proposalId))
+            // A rework that failed puts its review back in front of you instead
+            .filter((b) => b.status === "failed" && !b.requeued && b.reviewId === null && go.has(b.proposalId))
             .map((b) => ({ proposal: go.get(b.proposalId)!, project: name(b.projectId), build: b }));
         const urgent = this.store
             .proposalsWithStatus(["open"])
@@ -537,6 +590,7 @@ export class WorkService {
             stashes: this.aside ? await this.aside.stashes() : [],
             intro: next.kind === "manual" && introOffered(this.store, this.config, at),
             usage: this.usage ? { ...this.usage.peek(), limits: limitsAt(this.config.effective().usage, at) } : null,
+            reviews: this.reviewsWaiting(),
         };
     }
 

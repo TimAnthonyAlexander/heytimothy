@@ -198,6 +198,31 @@ const MIGRATIONS: readonly string[] = [
     `ALTER TABLE llm_call ADD COLUMN project_id INTEGER;
     ALTER TABLE llm_call ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
     CREATE INDEX llm_call_at ON llm_call (at);`,
+    // Reviews: a finished build waits for your answer (approve: Ye merges it; decline; change:
+    // the same branch reworked with your comment), and the project's next build waits for it.
+    // Builds already done and not decided become reviews; the minute tick then finds the ones
+    // you merged yourself. A rework build points at the review it answers, with your comment.
+    `CREATE TABLE review (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        build_id INTEGER NOT NULL UNIQUE REFERENCES build(id) ON DELETE CASCADE,
+        proposal_id INTEGER NOT NULL REFERENCES proposal(id) ON DELETE CASCADE,
+        project_id INTEGER NOT NULL REFERENCES project(id) ON DELETE CASCADE,
+        state TEXT NOT NULL DEFAULT 'waiting' CHECK (state IN ('waiting', 'merging', 'approved', 'declined', 'changed', 'reworked')),
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by TEXT,
+        comment TEXT,
+        note TEXT,
+        report TEXT,
+        pushed INTEGER NOT NULL DEFAULT 0,
+        branch_state TEXT
+    );
+    INSERT INTO review (build_id, proposal_id, project_id, state, created_at)
+        SELECT id, proposal_id, project_id, 'waiting', COALESCE(finished_at, started_at) FROM build
+        WHERE status = 'done' AND id IN (SELECT MAX(id) FROM build GROUP BY proposal_id)
+        AND proposal_id IN (SELECT id FROM proposal WHERE status = 'go');
+    ALTER TABLE build ADD COLUMN review_id INTEGER;
+    ALTER TABLE build ADD COLUMN comment TEXT;`,
 ];
 
 export type ProposalKind = "fix" | "feature" | "business";
@@ -271,7 +296,64 @@ export interface NewBuild {
     readonly model: string;
     // Timothy started it on his own
     readonly auto?: boolean;
+    // A rework: the review you sent back, and your comment on it
+    readonly reviewId?: number | null;
+    readonly comment?: string | null;
 }
+
+// waiting: for your answer · merging: you approved, Ye merges it · approved: merged ·
+// declined: dropped · changed: sent back, the next build reworks it · reworked: that rework
+// is done and is a review of its own
+export type ReviewState = "waiting" | "merging" | "approved" | "declined" | "changed" | "reworked";
+
+/** A finished build waiting for (or past) your answer */
+export interface Review {
+    readonly id: number;
+    readonly buildId: number;
+    readonly proposalId: number;
+    readonly projectId: number;
+    readonly state: ReviewState;
+    readonly createdAt: string;
+    readonly decidedAt: string | null;
+    // you, auto (after the hours you set), outside (you merged or deleted it yourself)
+    readonly decidedBy: "you" | "auto" | "outside" | null;
+    // Your comment when you sent it back
+    readonly comment: string | null;
+    // What went wrong last time, or what happened, in plain words
+    readonly note: string | null;
+    // Ye's report of the merge
+    readonly report: string | null;
+    readonly pushed: boolean;
+    // After a decline with "Delete the branch too"
+    readonly branchState: "deleting" | "deleted" | "failed" | null;
+}
+
+const toReview = (r: Record<string, unknown>): Review => ({
+    id: r.id as number,
+    buildId: r.build_id as number,
+    proposalId: r.proposal_id as number,
+    projectId: r.project_id as number,
+    state: r.state as ReviewState,
+    createdAt: r.created_at as string,
+    decidedAt: (r.decided_at as string | null) ?? null,
+    decidedBy: (r.decided_by as Review["decidedBy"]) ?? null,
+    comment: (r.comment as string | null) ?? null,
+    note: (r.note as string | null) ?? null,
+    report: (r.report as string | null) ?? null,
+    pushed: r.pushed === 1,
+    branchState: (r.branch_state as Review["branchState"]) ?? null,
+});
+
+const REVIEW_COLUMNS: Record<string, string> = {
+    state: "state",
+    decidedAt: "decided_at",
+    decidedBy: "decided_by",
+    comment: "comment",
+    note: "note",
+    report: "report",
+    pushed: "pushed",
+    branchState: "branch_state",
+};
 
 /** A branch Ye made or moved in one repo, and how many commits it has over where that repo stood */
 export interface BuiltBranch {
@@ -323,6 +405,8 @@ export interface Build extends NewBuild {
     readonly outputTokens: number;
     readonly requeued: boolean;
     readonly hold: Hold;
+    readonly reviewId: number | null;
+    readonly comment: string | null;
 }
 
 export interface BuildResult {
@@ -357,6 +441,8 @@ const toBuild = (r: Record<string, unknown>): Build => ({
     requeued: r.requeued === 1,
     auto: r.auto === 1,
     hold: { until: (r.hold_until as string | null) ?? null, done: r.hold_done === 1 },
+    reviewId: (r.review_id as number | null) ?? null,
+    comment: (r.comment as string | null) ?? null,
 });
 
 const toStash = (r: Record<string, unknown>): Stash => ({
@@ -823,11 +909,75 @@ export class Store {
     startBuild(b: NewBuild): Build {
         const { id } = this.db
             .query(
-                `INSERT INTO build (proposal_id, project_id, branch, model, status, started_at, auto)
-                 VALUES ($proposalId, $projectId, $branch, $model, 'running', $at, $auto) RETURNING id`,
+                `INSERT INTO build (proposal_id, project_id, branch, model, status, started_at, auto, review_id, comment)
+                 VALUES ($proposalId, $projectId, $branch, $model, 'running', $at, $auto, $reviewId, $comment) RETURNING id`,
             )
-            .get({ proposalId: b.proposalId, projectId: b.projectId, branch: b.branch, model: b.model, at: now(), auto: b.auto ? 1 : 0 }) as { id: number };
+            .get({
+                proposalId: b.proposalId,
+                projectId: b.projectId,
+                branch: b.branch,
+                model: b.model,
+                at: now(),
+                auto: b.auto ? 1 : 0,
+                reviewId: b.reviewId ?? null,
+                comment: b.comment ?? null,
+            }) as { id: number };
         return this.getBuild(id)!;
+    }
+
+    /** A finished build becomes a review waiting for you */
+    addReview(buildId: number): Review {
+        const b = this.getBuild(buildId)!;
+        const { id } = this.db
+            .query("INSERT INTO review (build_id, proposal_id, project_id, state, created_at) VALUES ($buildId, $proposalId, $projectId, 'waiting', $at) RETURNING id")
+            .get({ buildId, proposalId: b.proposalId, projectId: b.projectId, at: b.finishedAt ?? now() }) as { id: number };
+        return this.getReview(id)!;
+    }
+
+    getReview(id: number): Review | null {
+        const row = this.db.query("SELECT * FROM review WHERE id = $id").get({ id }) as Record<string, unknown> | null;
+        return row ? toReview(row) : null;
+    }
+
+    reviewOfBuild(buildId: number): Review | null {
+        const row = this.db.query("SELECT * FROM review WHERE build_id = $buildId").get({ buildId }) as Record<string, unknown> | null;
+        return row ? toReview(row) : null;
+    }
+
+    /** Reviews in these states, oldest first */
+    reviews(states: readonly ReviewState[]): Review[] {
+        const list = states.map((s) => `'${s}'`).join(", ");
+        return (this.db.query(`SELECT * FROM review WHERE state IN (${list}) ORDER BY id`).all() as Record<string, unknown>[]).map(toReview);
+    }
+
+    /** Answered reviews, newest answer first */
+    reviewsDecided(limit: number): Review[] {
+        return (this.db.query("SELECT * FROM review WHERE decided_at IS NOT NULL AND state NOT IN ('waiting', 'merging') ORDER BY decided_at DESC, id DESC LIMIT $limit").all({ limit }) as Record<string, unknown>[]).map(
+            toReview,
+        );
+    }
+
+    /** Reviews answered from `since` until before `until` (null: now) */
+    reviewsDecidedBetween(since: string, until: string | null): Review[] {
+        return (
+            this.db
+                .query("SELECT * FROM review WHERE decided_at >= $since AND ($until IS NULL OR decided_at < $until) AND state NOT IN ('waiting', 'merging') ORDER BY decided_at, id")
+                .all({ since, until }) as Record<string, unknown>[]
+        ).map(toReview);
+    }
+
+    reviewsOfProject(projectId: number): Review[] {
+        return (this.db.query("SELECT * FROM review WHERE project_id = $projectId ORDER BY id DESC").all({ projectId }) as Record<string, unknown>[]).map(toReview);
+    }
+
+    updateReview(id: number, patch: Partial<Pick<Review, "state" | "decidedAt" | "decidedBy" | "comment" | "note" | "report" | "pushed" | "branchState">>): Review {
+        const entries = Object.entries(patch).filter(([k]) => k in REVIEW_COLUMNS);
+        if (entries.length) {
+            const sets = entries.map(([k]) => `${REVIEW_COLUMNS[k]} = $${k}`).join(", ");
+            const values = Object.fromEntries(entries.map(([k, v]) => [k, typeof v === "boolean" ? (v ? 1 : 0) : (v ?? null)]));
+            this.db.query(`UPDATE review SET ${sets} WHERE id = $id`).run({ ...values, id } as Record<string, string | number | null>);
+        }
+        return this.getReview(id)!;
     }
 
     finishBuild(id: number, r: BuildResult): Build {
@@ -932,6 +1082,12 @@ export class Store {
     /** Sends a failed build's proposal back to the queue; false when it isn't a failed build */
     requeueBuild(id: number): boolean {
         return this.db.query("UPDATE build SET requeued = 1 WHERE id = $id AND status = 'failed'").run({ id }).changes > 0;
+    }
+
+    // A merge or branch deletion cut off by an engine that stopped: it waits for you again, saying so
+    failInterruptedReviews(): void {
+        this.db.query("UPDATE review SET state = 'waiting', note = 'The app closed while it was being merged; look at the repository before you approve it again.' WHERE state = 'merging'").run();
+        this.db.query("UPDATE review SET branch_state = 'failed', note = 'The app closed while its branch was being deleted.' WHERE branch_state = 'deleting'").run();
     }
 
     // A build left 'running' by an engine that stopped mid-build never finishes on its own

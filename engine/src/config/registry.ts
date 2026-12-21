@@ -8,7 +8,7 @@ import { ALL_EFFORTS, isClaudeEffort } from "../claude/models.ts";
 export type SettingKind = "model" | "effort" | "url" | "text" | "longtext" | "choice" | "number" | "boolean";
 
 export const DEFAULT_BUILD_INSTRUCTIONS = [
-    "- Work on your own new branch, with the name given above, in every repository you change. Commit there in clear commits and push that branch.",
+    "- Work on your own new branch, with the name given above, in every repository you change. Commit there in clear commits. Don't push anything: the owner reviews the change first.",
     "- Never commit to, merge into, rebase or push any branch that already existed.",
     "- When you're done, switch every repository back to the branch it was on, with no uncommitted changes. Switching branches changes files on disk; that's your own checkout, not someone else's edits, so don't report it as outside changes.",
     "- Read each repository's notes (CLAUDE.md, YE.md, AGENTS.md, README) and follow its conventions.",
@@ -30,6 +30,7 @@ export const SECTIONS = [
     { id: "dreaming", title: "Dreaming and the freeze", intro: "Where his ideas should go, and the weekly moment you decide on them." },
     { id: "while-he-works", title: "While he works", intro: "What you see of Timothy while he's working." },
     { id: "building", title: "Building", intro: "How he builds what you said Go to: with Ye, on a branch of its own." },
+    { id: "reviews", title: "Reviews", intro: "What happens to a change he built until you answer. He builds a project's next change only after that." },
     { id: "models", title: "Models", intro: "Which Claude model does each job, and how hard it thinks." },
     { id: "connection", title: "Connection", intro: "How Timothy reaches your Claude subscription." },
 ] as const satisfies readonly { id: string; title: string; intro: string }[];
@@ -379,6 +380,38 @@ export const SETTINGS: readonly SettingDef[] = [
         perProject: true,
     },
     {
+        path: "review.autoApproveHours",
+        section: "reviews",
+        label: "Approve by itself after",
+        description:
+            "When a change waits this long without your answer, it's approved and merged, so he can go on with the next one without you. Never for a change with problems. 0 is off: it waits for you.",
+        kind: "number",
+        min: 0,
+        max: 720,
+        unit: "hours",
+        default: 0,
+        perProject: true,
+    },
+    {
+        path: "review.pushOnApprove",
+        section: "reviews",
+        part: "Pushing",
+        label: "Push what you approve",
+        description: "After merging a change you approved, he pushes the branch it went into. Off: it stays on this computer until you push.",
+        kind: "boolean",
+        default: false,
+        perProject: true,
+    },
+    {
+        path: "review.pushAuto",
+        section: "reviews",
+        label: "Push what's approved by itself",
+        description: "The same for a change approved after the hours above, without you. Off: nothing goes out that you didn't approve by hand.",
+        kind: "boolean",
+        default: false,
+        perProject: true,
+    },
+    {
         path: "models.dreamer.model",
         section: "models",
         label: "Dreamer model",
@@ -468,7 +501,7 @@ export const SETTINGS: readonly SettingDef[] = [
         path: "models.chores.model",
         section: "models",
         label: "Chores model",
-        description: "Small git jobs with Ye, like putting your set-aside changes back.",
+        description: "Small git jobs with Ye: putting your set-aside changes back, merging a change you approved when it merges cleanly (the builder model does it when it doesn't), deleting a branch.",
         kind: "model",
         options: CLAUDE_MODELS,
         default: "claude-haiku-5-5",

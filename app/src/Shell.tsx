@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ElementType } from 'react'
 import { Box, Button, ButtonBase, Drawer, IconButton, Tooltip, Typography, useMediaQuery } from '@mui/material'
 import { isTauri } from '@tauri-apps/api/core'
-import { Activity, ChevronRight, Menu, MessageCircle, Plus, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
+import { Activity, ChevronRight, GitPullRequest, Lightbulb, Menu, MessageCircle, Plus, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
 import { NavLink, Outlet, useLocation, useMatches } from 'react-router'
 import { CreateProject } from './CreateProject'
 import { useEngineHealth } from './engine'
@@ -38,12 +38,14 @@ function storedTalkOpen(): boolean {
 /** A route's breadcrumb: a fixed title, or the project named by the route's `:id` */
 export type RouteHandle = { title: string } | { project: true }
 
-// `end`: lit only on that exact address, not on the pages below it
-type NavItem = { to: string; label: string; icon: ElementType; end?: boolean }
+// `end`: lit only on that exact address, not on the pages below it; `count`: how many wait there
+type NavItem = { to: string; label: string; icon: ElementType; end?: boolean; count?: number }
 
-const TOP: NavItem[] = [
+const top = (reviews: number, freezeOpen: boolean): NavItem[] => [
   { to: '/now', label: 'Now', icon: Activity },
-  { to: '/freeze', label: 'Weekly freeze', icon: Snowflake },
+  // The weekly freeze lives here; while it's open, the snowflake says so
+  { to: '/ideas', label: 'Ideas', icon: freezeOpen ? Snowflake : Lightbulb },
+  { to: '/reviews', label: 'Reviews', icon: GitPullRequest, count: reviews },
   // Past weeks below light up themselves
   { to: '/presentation', label: 'Presentation', icon: Presentation, end: true },
 ]
@@ -56,13 +58,18 @@ const TIMOTHY: NavItem[] = [
 function NavList({ items }: { items: NavItem[] }) {
   return (
     <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-      {items.map(({ to, label, icon: Icon, end }) => (
+      {items.map(({ to, label, icon: Icon, end, count }) => (
         <li key={to}>
-          <Box component={NavLink} to={to} end={end} sx={itemSx}>
+          <Box component={NavLink} to={to} end={end} sx={itemSx} aria-label={count ? `${label}, ${count} waiting` : undefined}>
             <Icon size={16} aria-hidden />
             <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {label}
             </Box>
+            {!!count && (
+              <Box component="span" sx={{ fontSize: '0.72rem', fontWeight: 600, color: 'primary.main', fontVariantNumeric: 'tabular-nums', pr: 0.5 }}>
+                {count}
+              </Box>
+            )}
           </Box>
         </li>
       ))}
@@ -198,10 +205,12 @@ function PastWeeks() {
 }
 
 function Sidebar() {
+  const { now } = useNow()
+  const waiting = now?.reviews?.filter((r) => r.state === 'waiting').length ?? 0
   return (
     <Box component="nav" aria-label="Main" sx={{ height: '100%', display: 'flex', flexDirection: 'column', px: 1.25, pb: 1.25 }}>
       <Box data-tauri-drag-region sx={{ height: TITLE_BAR, flexShrink: 0 }} />
-      <NavList items={TOP} />
+      <NavList items={top(waiting, now?.doing.kind === 'freeze' || (!!now && now.nextFreezeAt === null))} />
 
       <ProjectList />
 

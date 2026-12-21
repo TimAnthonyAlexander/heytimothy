@@ -127,7 +127,7 @@ function DeleteProject({ project }: { project: Project }) {
           onClick={async () => {
             setDeleting(true)
             await deleteProject(project.id)
-            navigate('/freeze')
+            navigate('/now')
           }}
         >
           Delete

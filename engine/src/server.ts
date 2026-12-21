@@ -13,10 +13,11 @@ import type { Summaries } from "./summaries.ts";
 import { introLater } from "./intro.ts";
 import { answerSchedule, conversation, startIntro, talk as talkTo, TalkError, undoAction, type Looking } from "./talk.ts";
 import { usageReport } from "./usage.ts";
-import { listWeeks, week as weekView } from "./weeks.ts";
+import { ReviewError, type ReviewService } from "./reviews.ts";
+import { listWeeks, presentation, week as weekView } from "./weeks.ts";
 import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
-export const ENGINE_VERSION = "0.10.0";
+export const ENGINE_VERSION = "0.11.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server; one
 // more (HEYTIMOTHY_ORIGIN) for a second dev server on another port, next to the running app.
@@ -30,6 +31,7 @@ export interface EngineDeps {
     readonly work: WorkService;
     readonly aside: Aside;
     readonly summaries: Summaries;
+    readonly reviews: ReviewService;
     readonly token: string;
 }
 
@@ -165,7 +167,26 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
     // Your plan's windows per seat as dario reads them, the limits now, and today's tokens per project
     if (m === "GET" && pathname === "/usage") return json(req, 200, { usage: await usageReport(deps.store, deps.config, deps.work.usage) });
 
-    // The presentation: every week, newest first, and one week in full ("current": the running one)
+    // Reviews: what waits for your answer and what you answered lately; approve, decline, change
+    if (m === "GET" && pathname === "/reviews") return json(req, 200, deps.reviews.list());
+    const review = pathname.match(/^\/reviews\/(\d+)\/(approve|decline|change)$/);
+    if (m === "POST" && review) {
+        const id = Number(review[1]);
+        const body = await readBody(req);
+        if (review[2] === "approve") await deps.reviews.approve(id, "you");
+        else if (review[2] === "decline") {
+            if (body.deleteBranch !== undefined && typeof body.deleteBranch !== "boolean") throw new BadRequest("delete_branch_invalid");
+            await deps.reviews.decline(id, body.deleteBranch === true);
+        } else {
+            if (typeof body.comment !== "string") throw new BadRequest("comment_required");
+            await deps.reviews.change(id, body.comment);
+        }
+        return json(req, 200, deps.reviews.list());
+    }
+
+    // The presentation page: past weeks with what was merged, and the coming freeze's agenda
+    if (m === "GET" && pathname === "/presentation") return json(req, 200, presentation(deps));
+    // Every week, newest first (the sidebar's Past weeks), and one week in full ("current": the running one; Talk's get_week)
     if (m === "GET" && pathname === "/weeks") return json(req, 200, { weeks: listWeeks(deps.store) });
     const oneWeek = pathname.match(/^\/weeks\/(\d+|current)$/);
     if (m === "GET" && oneWeek) {
@@ -258,7 +279,14 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
             // Looking at a project is when its summary is checked (at most every few minutes; a
             // few small reads, and a summary due is queued, not waited for)
             await deps.summaries.check(id);
-            return json(req, 200, { project, proposals: deps.store.proposals(id), dreams: deps.store.dreamRuns(id), builds: deps.store.builds(id), summary: deps.summaries.view(id) });
+            return json(req, 200, {
+                project,
+                proposals: deps.store.proposals(id),
+                dreams: deps.store.dreamRuns(id),
+                builds: deps.store.builds(id),
+                reviews: deps.store.reviewsOfProject(id),
+                summary: deps.summaries.view(id),
+            });
         case "PUT notes": {
             // Your correction: kept apart from the summary, which is written again with it
             const { notes } = await readBody(req);
@@ -318,6 +346,7 @@ export const handle = async (req: Request, deps: EngineDeps): Promise<Response> 
         if (e instanceof WorkError) return json(req, 409, { error: e.code, detail: e.message });
         if (e instanceof AsideError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         if (e instanceof TalkError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
+        if (e instanceof ReviewError) return json(req, e.code === "not_found" ? 404 : e.code === "invalid" ? 400 : 409, { error: e.code, detail: e.message });
         throw e;
     }
 };

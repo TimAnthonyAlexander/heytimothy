@@ -35,6 +35,8 @@ export interface Candidate {
     readonly dreamEarlyAt?: number | null;
     // Its daily token budget for his own work is used up: nothing more there today
     readonly overBudget?: boolean;
+    // Go'd ideas there wait behind this change, until you review it
+    readonly review?: string;
 }
 
 /** A usage window as the plan needs it: percent used, and when it resets (ms; null: not known) */
@@ -159,6 +161,9 @@ export function plan(f: PlanFacts): Plan {
     const timed = held.every((p) => p.heldUntil !== undefined);
     const there = held.filter((p) => p.heldUntil === undefined);
     if (held.length && !timed) return { next: { kind: "waiting", projects: there.map((p) => p.name), changes: there.every((p) => p.active === "changes") } };
+    // Builds wait behind a change you haven't reviewed: that's what he waits for, more than any later start
+    const reviewing = mine.filter((p) => p.review);
+    if (reviewing.length) return { next: { kind: "review", projects: reviewing.map((p) => ({ project: p.name, title: p.review! })) } };
     const soonest = Math.min(
         ...mine.flatMap((p) => {
             const ready = p.builds > 0 ? now : p.dreamDueAt;
@@ -295,6 +300,7 @@ export class Scheduler {
     private async candidates(projects: readonly Project[], at: Date): Promise<Candidate[]> {
         const queue = this.work.queue();
         const parked = this.work.parked();
+        const reviews = this.work.reviewsWaiting().filter((r) => r.held > 0);
         const now = at.getTime();
         return Promise.all(
             projects.map(async (p): Promise<Candidate> => {
@@ -302,8 +308,17 @@ export class Scheduler {
                 const last = this.store.dreamRuns(p.id, 1)[0];
                 const dreamDueAt = p.codeFolders.length + p.docFolders.length === 0 ? null : last ? Date.parse(last.startedAt) + a.dreamEveryHours * HOUR : 0;
                 const dreamEarlyAt = dreamDueAt !== null && last ? Date.parse(last.startedAt) + (a.dreamEveryHours / 2) * HOUR : null;
-                // Switched off: not even a candidate for later
-                const base = { id: p.id, name: p.name, allowed: a.allowed && !p.off, dreamDueAt, dreamEarlyAt, overBudget: overBudget(this.store, this.config, p.id, at) };
+                const review = reviews.find((r) => r.projectId === p.id)?.title;
+                const base = {
+                    id: p.id,
+                    name: p.name,
+                    // Switched off: not even a candidate for later
+                    allowed: a.allowed && !p.off,
+                    dreamDueAt,
+                    dreamEarlyAt,
+                    overBudget: overBudget(this.store, this.config, p.id, at),
+                    ...(review !== undefined ? { review } : {}),
+                };
                 if (!base.allowed) return { ...base, active: null, builds: 0 };
                 const signs = await this.probes.signs.of(p);
                 const items = queue.filter((q) => q.projectId === p.id);

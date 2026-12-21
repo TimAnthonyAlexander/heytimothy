@@ -250,10 +250,11 @@ describe("the scheduler", () => {
     test("when his session ends he looks again at once, so the when line doesn't keep saying he'll start", async () => {
         const { ye, jobs, release } = gatedYe();
         const { deps, scheduler, signs } = scheduled(ye);
-        const { project } = addProject(deps, "Shop", [await makeRepo()], [idea("One"), idea("Two")]);
+        addProject(deps, "Shop", [await makeRepo()], [idea("One")]);
+        const { project } = addProject(deps, "Cafe", [await makeRepo()], [idea("Two")]);
         await scheduler.tick();
         await until(() => jobs.length === 1);
-        // You start working there meanwhile: Two waits for you, without another minute's tick
+        // You start working in Cafe meanwhile: Two waits for you, without another minute's tick
         signs.set(project.id, { dirty: false, lastAt: noon().getTime() });
         deps.work.stop();
         release();
@@ -263,7 +264,37 @@ describe("the scheduler", () => {
             await Bun.sleep(10);
             next = (await deps.work.now()).next;
         }
-        expect(next).toEqual({ kind: "waiting", projects: ["Shop"], changes: false });
+        expect(next).toEqual({ kind: "waiting", projects: ["Cafe"], changes: false });
+    });
+
+    test("one change at a time: the next build in a project waits for your review of the last, other projects go on", async () => {
+        const { ye, jobs, release } = gatedYe();
+        const { deps, scheduler } = scheduled(ye);
+        const shop = addProject(deps, "Shop", [await makeRepo()], [idea("Funnel analytics"), idea("Search")]);
+        await scheduler.tick();
+        await until(() => jobs.length === 1);
+        release();
+        await deps.work.settled();
+        expect(jobs.map((j) => j.prompt.match(/^## (.+)$/m)![1])).toEqual(["Funnel analytics"]);
+        await scheduler.tick();
+        expect(deps.work.current()).toBeNull();
+        expect((await deps.work.now()).next).toEqual({ kind: "review", projects: [{ project: "Shop", title: "Funnel analytics" }] });
+
+        // Another project goes on meanwhile
+        addProject(deps, "Cafe", [await makeRepo()], [idea("Menu")]);
+        await scheduler.tick();
+        await until(() => jobs.length === 2);
+        expect(jobs[1]!.prompt).toContain("## Menu");
+        release();
+        await deps.work.settled();
+
+        // Declined: Search is next in Shop
+        const review = deps.store.reviews(["waiting"]).find((r) => r.projectId === shop.project.id)!;
+        await deps.reviews.decline(review.id, false);
+        await until(() => jobs.length === 3);
+        expect(jobs[2]!.prompt).toContain("## Search");
+        release();
+        await deps.work.settled();
     });
 
     test("the active window: older signs don't count, and a project can set its own", async () => {

@@ -161,6 +161,12 @@ export function sessionUsage(yeHome: string, sessionId: string, since: number): 
     return used;
 }
 
+/** Whether Ye still has this session on disk, so it can be continued */
+export function sessionExists(yeHome: string, sessionId: string): boolean {
+    const projects = join(yeHome, "projects");
+    return (existsSync(projects) ? readdirSync(projects) : []).some((d) => existsSync(join(projects, d, "sessions", `${sessionId}.jsonl`)));
+}
+
 function real(path: string): string {
     try {
         return realpathSync(path);
