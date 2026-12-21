@@ -15,14 +15,14 @@ export class DreamError extends Error {
 
 const running = new Map<number, Promise<void>>();
 
-/** Starts a dream for one project and returns at once; the run finishes in the background */
-export function startDream(projectId: number, deps: { readonly store: Store; readonly config: SettingsService }): DreamRun {
+/** Starts a dream for one project and returns at once; the run finishes in the background. `auto`: Timothy started it on his own */
+export function startDream(projectId: number, deps: { readonly store: Store; readonly config: SettingsService }, auto = false): DreamRun {
     const project = deps.store.getProject(projectId);
     if (!project) throw new DreamError("No such project.", "not_found");
     if (project.codeFolders.length + project.docFolders.length === 0) throw new DreamError("Add a code or document folder first.", "no_folders");
     if (running.has(projectId)) throw new DreamError("Timothy is already dreaming about this project.", "already_dreaming");
 
-    const run = deps.store.startDreamRun(projectId);
+    const run = deps.store.startDreamRun(projectId, auto);
     const earlierTitles = deps.store.proposals(projectId).map((p) => p.title);
     // The project's own settings win over the central ones
     const settings = deps.config.effective(projectId);

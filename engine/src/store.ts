@@ -107,6 +107,9 @@ const MIGRATIONS: readonly string[] = [
     )`,
     // A failed build you sent back to the queue with Try again
     `ALTER TABLE build ADD COLUMN requeued INTEGER NOT NULL DEFAULT 0`,
+    // Started by Timothy on his own, not by you
+    `ALTER TABLE build ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE dream_run ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export type ProposalKind = "fix" | "feature" | "business";
@@ -144,6 +147,8 @@ export interface DreamRun {
     readonly turns: number;
     readonly inputTokens: number;
     readonly outputTokens: number;
+    // Timothy started it on his own
+    readonly auto: boolean;
 }
 
 export interface NewProposal {
@@ -174,6 +179,8 @@ export interface NewBuild {
     // The branch name Ye was asked to use
     readonly branch: string;
     readonly model: string;
+    // Timothy started it on his own
+    readonly auto?: boolean;
 }
 
 /** A branch Ye made or moved in one repo, and how many commits it has over where that repo stood */
@@ -234,12 +241,13 @@ const toBuild = (r: Record<string, unknown>): Build => ({
     inputTokens: r.input_tokens as number,
     outputTokens: r.output_tokens as number,
     requeued: r.requeued === 1,
+    auto: r.auto === 1,
 });
 
 const now = (): string => new Date().toISOString();
 
 // Everything but the transcript, which can be large and is read on its own
-const DREAM_RUN_COLUMNS = "id, project_id, status, started_at, finished_at, error, turns, input_tokens, output_tokens";
+const DREAM_RUN_COLUMNS = "id, project_id, status, started_at, finished_at, error, turns, input_tokens, output_tokens, auto";
 
 const toProposal = (r: Record<string, unknown>): Proposal => ({
     id: r.id as number,
@@ -276,6 +284,7 @@ const toDreamRun = (r: Record<string, unknown>): DreamRun => ({
     turns: r.turns as number,
     inputTokens: r.input_tokens as number,
     outputTokens: r.output_tokens as number,
+    auto: r.auto === 1,
 });
 
 export interface LlmCallRecord {
@@ -395,10 +404,10 @@ export class Store {
         return ids.map(({ id }) => this.getProject(id)!);
     }
 
-    startDreamRun(projectId: number): DreamRun {
+    startDreamRun(projectId: number, auto = false): DreamRun {
         const { id } = this.db
-            .query("INSERT INTO dream_run (project_id, status, started_at) VALUES ($projectId, 'running', $at) RETURNING id")
-            .get({ projectId, at: now() }) as { id: number };
+            .query("INSERT INTO dream_run (project_id, status, started_at, auto) VALUES ($projectId, 'running', $at, $auto) RETURNING id")
+            .get({ projectId, at: now(), auto: auto ? 1 : 0 }) as { id: number };
         return this.getDreamRun(id)!;
     }
 
@@ -556,10 +565,10 @@ export class Store {
     startBuild(b: NewBuild): Build {
         const { id } = this.db
             .query(
-                `INSERT INTO build (proposal_id, project_id, branch, model, status, started_at)
-                 VALUES ($proposalId, $projectId, $branch, $model, 'running', $at) RETURNING id`,
+                `INSERT INTO build (proposal_id, project_id, branch, model, status, started_at, auto)
+                 VALUES ($proposalId, $projectId, $branch, $model, 'running', $at, $auto) RETURNING id`,
             )
-            .get({ ...b, at: now() }) as { id: number };
+            .get({ proposalId: b.proposalId, projectId: b.projectId, branch: b.branch, model: b.model, at: now(), auto: b.auto ? 1 : 0 }) as { id: number };
         return this.getBuild(id)!;
     }
 
@@ -629,6 +638,13 @@ export class Store {
     // A build left 'running' by an engine that stopped mid-build never finishes on its own
     failInterruptedBuilds(): void {
         this.db.query("UPDATE build SET status = 'failed', finished_at = $at, error = 'The engine stopped during this build.' WHERE status = 'running'").run({ at: now() });
+    }
+
+    /** Builds and dreams Timothy started on his own from `since` until before `until` */
+    autoStarts(since: string, until: string): number {
+        const q = (table: string) =>
+            (this.db.query(`SELECT COUNT(*) AS n FROM ${table} WHERE auto = 1 AND started_at >= $since AND started_at < $until`).get({ since, until }) as { n: number }).n;
+        return q("build") + q("dream_run");
     }
 
     llmCallCount(): number {

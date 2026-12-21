@@ -15,8 +15,21 @@ export function modelName(id: string): string {
   return `${family!.charAt(0).toUpperCase()}${family!.slice(1)} ${major}${minor ? `.${minor}` : ''}`
 }
 
+// "every_day" reads as "Every day"
+const choiceName = (v: string) => v.charAt(0).toUpperCase() + v.slice(1).replace(/_/g, ' ')
+
 const labelOf = (s: Setting, v: SettingValue) =>
-  (s.kind === 'effort' ? EFFORT_LABELS[String(v)] : s.kind === 'model' ? modelName(String(v)) : s.kind === 'longtext' ? 'the default text' : undefined) ?? String(v)
+  (s.kind === 'effort'
+    ? EFFORT_LABELS[String(v)]
+    : s.kind === 'model'
+      ? modelName(String(v))
+      : s.kind === 'longtext'
+        ? 'the default text'
+        : s.kind === 'choice'
+          ? choiceName(String(v))
+          : s.kind === 'boolean'
+            ? (v ? 'On' : 'Off')
+            : undefined) ?? String(v)
 
 type Change = (path: string, value: SettingValue | null) => Promise<void>
 

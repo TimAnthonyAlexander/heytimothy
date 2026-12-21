@@ -127,6 +127,22 @@ export type WorkKind = 'work' | 'dream'
 
 export type ProjectFacts = { id: number; name: string; dreamable: boolean; lastWorkAt: string | null; lastChangeAt: string | null }
 
+export type Next =
+  // `until` null: until you resume
+  | { kind: 'paused'; until: string | null }
+  // Working on his own is off
+  | { kind: 'manual' }
+  | { kind: 'freeze' }
+  | { kind: 'working'; auto: boolean }
+  | { kind: 'at'; at: string }
+  // The daytime limit; `until` null: not within a week
+  | { kind: 'capped'; done: number; cap: number; until: string | null }
+  | { kind: 'battery'; percent: number }
+  // `changes`: all of them hold your uncommitted changes
+  | { kind: 'waiting'; projects: string[]; changes: boolean }
+  | { kind: 'nothing' }
+  | { kind: 'soon' }
+
 export type Now = {
   doing:
     | { kind: 'idle' }
@@ -137,10 +153,11 @@ export type Now = {
   trail: { id: number; at: string; text: string }[]
   // Every project; the ones he can dream about first, in the order he would
   projects: ProjectFacts[]
-  session: { kind: WorkKind; stopping: boolean } | null
+  // `auto`: he started it on his own
+  session: { kind: WorkKind; stopping: boolean; auto: boolean } | null
   nextFreezeAt: string | null
-  // When he works next on his own; `until` null: until you resume
-  next: { kind: 'paused'; until: string | null } | { kind: 'manual' }
+  // When he works next on his own, or what holds him back
+  next: Next
   queue: { proposal: Proposal; project: string; blocked: string | null }[]
   failed: { proposal: Proposal; project: string; build: Build }[]
   // Projects whose last dream failed, until a dream about them works

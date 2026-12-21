@@ -80,6 +80,7 @@ function pauseChoices(at = new Date()): { label: string; until: Date | null }[] 
 
 /** When he works next, with Pause (or Resume) right there */
 function WhenLine({ now, busy, run }: { now: Now; busy: boolean; run: (call: () => Promise<Now>) => void }) {
+  const navigate = useNavigate()
   const [choosing, setChoosing] = useState(false)
   const [picked, setPicked] = useState<string | null>(null)
   const pause = (until: Date | null) => {
@@ -114,7 +115,13 @@ function WhenLine({ now, busy, run }: { now: Now; busy: boolean; run: (call: () 
   return (
     <Box sx={line}>
       <span>{whenLine(now.next)}</span>
-      {now.next.kind === 'paused' ? <Quiet label="Resume" strong disabled={busy} onClick={() => run(engine.resume)} /> : <Quiet label="Pause" disabled={busy} onClick={() => setChoosing(true)} />}
+      {now.next.kind === 'paused' ? (
+        <Quiet label="Resume" strong disabled={busy} onClick={() => run(engine.resume)} />
+      ) : now.next.kind === 'manual' ? (
+        <Quiet label="Work on your own" onClick={() => navigate('/settings')} />
+      ) : (
+        <Quiet label="Pause" disabled={busy} onClick={() => setChoosing(true)} />
+      )}
     </Box>
   )
 }

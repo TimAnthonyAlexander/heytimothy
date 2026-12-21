@@ -1,6 +1,7 @@
 // Start working / Start dreaming: one session at a time that runs Go'd builds, or dreams
 // about every project, one after another. Stop lets the current one finish, then ends.
 // Nothing new starts while a freeze is open. A pause holds back automatic starts until a time.
+// The scheduler (schedule.ts) starts sessions on his own; the buttons ignore all of it.
 import { BuildError, type BuildService } from "./builds.ts";
 import { DreamError, dreamSettled, startDream } from "./dreams.ts";
 import type { FreezeService } from "./freeze.ts";
@@ -27,6 +28,16 @@ interface Session {
     readonly duringFreeze: boolean;
     // Proposals this session already built or tried
     readonly tried: Set<number>;
+    // Started by Timothy on his own
+    readonly auto: AutoStart | null;
+}
+
+/** A session Timothy starts on his own */
+export interface AutoStart {
+    // Only these projects
+    readonly projects: readonly number[];
+    // Asked before each build or dream: go on, skip this project, or end the session
+    readonly gate: (projectId: number) => Promise<"go" | "skip" | "end">;
 }
 
 export type Doing =
@@ -35,11 +46,25 @@ export type Doing =
     | { readonly kind: "building"; readonly projectId: number; readonly project: string; readonly title: string; readonly since: string; readonly branch: string }
     | { readonly kind: "dreaming"; readonly projectIds: readonly number[]; readonly projects: readonly string[]; readonly since: string };
 
-/** When Timothy works next on his own. So far only the buttons start work. */
+/** When Timothy works next on his own, or what holds him back */
 export type Next =
     // `until` null: until you resume
     | { readonly kind: "paused"; readonly until: string | null }
-    | { readonly kind: "manual" };
+    // Working on his own is off: only the buttons start work
+    | { readonly kind: "manual" }
+    | { readonly kind: "freeze" }
+    // A session is running; `auto`: one he started himself
+    | { readonly kind: "working"; readonly auto: boolean }
+    // Outside his hours, or nothing is due before then
+    | { readonly kind: "at"; readonly at: string }
+    // The daytime limit is reached; `until` null: not within a week
+    | { readonly kind: "capped"; readonly done: number; readonly cap: number; readonly until: string | null }
+    | { readonly kind: "battery"; readonly percent: number }
+    // Everything there is to do is in projects you're working in; `changes`: all of them hold uncommitted changes
+    | { readonly kind: "waiting"; readonly projects: readonly string[]; readonly changes: boolean }
+    | { readonly kind: "nothing" }
+    // Within the minute
+    | { readonly kind: "soon" };
 
 export interface QueueItem {
     readonly proposal: Proposal;
@@ -66,7 +91,7 @@ export interface Now {
     readonly trail: readonly Step[];
     // Every project; the ones he can dream about first, in the order he would
     readonly projects: readonly ProjectFacts[];
-    readonly session: { readonly kind: WorkKind; readonly stopping: boolean } | null;
+    readonly session: { readonly kind: WorkKind; readonly stopping: boolean; readonly auto: boolean } | null;
     readonly nextFreezeAt: string | null;
     readonly next: Next;
     readonly queue: readonly QueueItem[];
@@ -98,12 +123,16 @@ export class WorkService {
     private running: Promise<void> | null = null;
     private readonly checked = new Map<number, { readonly at: number; readonly reason: string | null }>();
     private readonly changes = new Map<number, { readonly at: number; readonly value: string | null }>();
+    /** When he works next on his own; the scheduler puts itself here */
+    schedule: ((at: Date) => Next) | null = null;
 
     constructor(
         private readonly store: Store,
         private readonly config: SettingsService,
         private readonly freeze: FreezeService,
         private readonly builds: BuildService,
+        // Holds the Mac awake while a session runs; returns the release
+        private readonly keepAwake: () => () => void = () => () => {},
     ) {}
 
     /** Go'd proposals waiting for a build, oldest Go first */
@@ -129,25 +158,34 @@ export class WorkService {
             .map(({ p }) => p);
     }
 
-    /** Builds the queue, or dreams about every project (or only `projectId`) */
-    async start(kind: WorkKind, projectId?: number): Promise<void> {
+    /** Builds the queue, or dreams about every project (or only `projectId`); `auto` when Timothy starts it himself */
+    async start(kind: WorkKind, projectId?: number, auto?: AutoStart): Promise<void> {
         if (this.session) throw new WorkError("Timothy is already working.", "busy");
-        const duringFreeze = kind === "dream" && projectId !== undefined;
+        const duringFreeze = kind === "dream" && projectId !== undefined && !auto;
         if (this.store.openFreeze() && !duringFreeze) throw new WorkError("Close the freeze first.", "freeze_open");
-        if (kind === "work" && (await this.runnable()).length === 0) throw new WorkError("Nothing is ready to build.", "nothing_to_do");
-        const dreams = this.dreamable().filter((p) => projectId === undefined || p.id === projectId);
+        const mine = (id: number) => (projectId === undefined || id === projectId) && (!auto || auto.projects.includes(id));
+        if (kind === "work" && !(await this.runnable()).some((p) => mine(p.projectId))) throw new WorkError("Nothing is ready to build.", "nothing_to_do");
+        const dreams = this.dreamable().filter((p) => mine(p.id));
         if (kind === "dream" && dreams.length === 0) throw new WorkError("There's no folder to read.", "nothing_to_do");
         // Checked again for real when its turn comes
         this.checked.clear();
 
-        const session: Session = { kind, stopping: false, duringFreeze, tried: new Set() };
+        const session: Session = { kind, stopping: false, duringFreeze, tried: new Set(), auto: auto ?? null };
         this.session = session;
-        this.running = (kind === "work" ? this.work(session) : this.dream(session, dreams))
+        const release = this.keepAwake();
+        this.running = (kind === "work" ? this.work(session, mine) : this.dream(session, dreams))
             .catch((e: Error) => console.error(`Work session failed: ${e.message}`))
             .finally(() => {
+                release();
                 this.session = null;
                 this.running = null;
             });
+    }
+
+    /** The running session, if any */
+    current(): { readonly kind: WorkKind; readonly stopping: boolean; readonly auto: boolean } | null {
+        const s = this.session;
+        return s ? { kind: s.kind, stopping: s.stopping, auto: s.auto !== null } : null;
     }
 
     /** Lets the current build or dream finish, then ends the session */
@@ -189,13 +227,23 @@ export class WorkService {
         return !s.stopping && (s.duringFreeze || !this.store.openFreeze());
     }
 
-    private async work(s: Session): Promise<void> {
+    /** Whether an automatic session's next build or dream may start; it may have ended meanwhile */
+    private async pass(s: Session, projectId: number): Promise<"go" | "skip" | "end"> {
+        const verdict = s.auto ? await s.auto.gate(projectId) : "go";
+        return verdict === "go" && !this.goOn(s) ? "end" : verdict;
+    }
+
+    private async work(s: Session, mine: (projectId: number) => boolean): Promise<void> {
         while (this.goOn(s)) {
-            const next = this.queue().find((p) => !s.tried.has(p.id));
+            const next = this.queue().find((p) => !s.tried.has(p.id) && mine(p.projectId));
             if (!next) return;
             s.tried.add(next.id);
+            const verdict = await this.pass(s, next.projectId);
+            if (verdict === "end") return;
+            if (verdict === "skip") continue;
             try {
-                await this.builds.start(next.id, { manual: true });
+                // The scheduler judges recent work itself, so no quiet time on top
+                await this.builds.start(next.id, { manual: true, auto: s.auto !== null });
             } catch (e) {
                 // Blocked (a dirty repo, no repo…): skipped, it shows on the Now page
                 if (e instanceof BuildError) continue;
@@ -208,8 +256,11 @@ export class WorkService {
     private async dream(s: Session, projects: readonly Project[]): Promise<void> {
         for (const project of projects) {
             if (!this.goOn(s)) return;
+            const verdict = await this.pass(s, project.id);
+            if (verdict === "end") return;
+            if (verdict === "skip") continue;
             try {
-                startDream(project.id, { store: this.store, config: this.config });
+                startDream(project.id, { store: this.store, config: this.config }, s.auto !== null);
             } catch (e) {
                 // Already dreaming (started on its page) or its folders are gone
                 if (e instanceof DreamError) continue;
@@ -219,7 +270,8 @@ export class WorkService {
         }
     }
 
-    private async blocked(proposalId: number): Promise<string | null> {
+    /** Why a queued proposal can't be built now, or null; cached briefly */
+    async blocked(proposalId: number): Promise<string | null> {
         const hit = this.checked.get(proposalId);
         if (hit && Date.now() - hit.at < CHECK_TTL_MS) return hit.reason;
         const reason = await this.builds.check(proposalId);
@@ -333,9 +385,9 @@ export class WorkService {
             doing,
             trail,
             projects,
-            session: s ? { kind: s.kind, stopping: s.stopping } : null,
+            session: this.current(),
             nextFreezeAt: open ? null : this.freeze.nextAt(at).toISOString(),
-            next: pause ? { kind: "paused", until: pause.until } : { kind: "manual" },
+            next: this.schedule ? this.schedule(at) : pause ? { kind: "paused", until: pause.until } : { kind: "manual" },
             queue,
             failed,
             failedDreams,

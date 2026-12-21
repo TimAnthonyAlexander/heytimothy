@@ -126,19 +126,44 @@ function ReadyList({ ready }: { ready: Now['queue'] }) {
   )
 }
 
-/** When he works next on his own, in one quiet line */
+/** When he works next on his own, or what holds him back, in one quiet line */
 export function whenLine(next: Now['next'], at = new Date()): ReactNode {
-  if (next.kind === 'manual') return 'I only work when you start me'
-  if (next.until === null) return 'Paused until you resume'
-  const end = new Date(next.until)
-  if (end.getTime() === new Date(at).setHours(24, 0, 0, 0)) return 'Paused for the rest of today'
-  const { phrase, date } = when(next.until, at)
-  return (
-    <>
-      Paused until {phrase.replace(/^on /, '')}
-      {date && <Box component="span" sx={{ ml: 0.75 }}>{date}</Box>}
-    </>
-  )
+  const said = (iso: string, drop: RegExp) => {
+    const { phrase, date } = when(iso, at)
+    return (
+      <>
+        {phrase.replace(drop, '')}
+        {date && <Box component="span" sx={{ ml: 0.75 }}>{date}</Box>}
+      </>
+    )
+  }
+  switch (next.kind) {
+    case 'manual':
+      return 'I only work when you start me'
+    case 'paused':
+      if (next.until === null) return 'Paused until you resume'
+      if (new Date(next.until).getTime() === new Date(at).setHours(24, 0, 0, 0)) return 'Paused for the rest of today'
+      return <>Paused until {said(next.until, /^on /)}</>
+    case 'freeze':
+      return "I'll go on after the freeze"
+    case 'working':
+      return next.auto ? 'Working on my own' : 'Back to my own hours after this'
+    case 'at':
+      return <>I'll start {said(next.at, /^today /)}</>
+    case 'capped':
+      return next.until && when(next.until, at).phrase.startsWith('today')
+        ? `Done until ${when(next.until, at).phrase.replace(/^today at /, '')} (${next.done} of ${next.cap})`
+        : `Done for today (${next.done} of ${next.cap})`
+    case 'battery':
+      return 'Waiting for power'
+    case 'waiting':
+      if (!next.changes) return `I'll start once you leave ${names(next.projects)}`
+      return next.projects.length === 1 ? `${next.projects[0]} has your changes in it` : 'Everything has your changes in it'
+    case 'nothing':
+      return 'Nothing to do on my own for now'
+    case 'soon':
+      return "I'll start in a minute"
+  }
 }
 
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`

@@ -328,7 +328,7 @@ describe("pause", () => {
         await deps.work.start("work");
         await until(() => jobs.length === 1);
         const paused = (await (await call(deps, "/pause", { until: null })).json()) as { session: unknown };
-        expect(paused.session).toEqual({ kind: "work", stopping: true });
+        expect(paused.session).toEqual({ kind: "work", stopping: true, auto: false });
         release();
         await deps.work.settled();
         expect(jobs.map(titleOf)).toEqual(["One"]);

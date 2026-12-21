@@ -14,6 +14,18 @@ export interface ModelChoice {
 }
 
 export interface Settings {
+    readonly auto: {
+        readonly enabled: boolean;
+        readonly allowed: boolean;
+        readonly days: string;
+        readonly fromHour: number;
+        readonly toHour: number;
+        readonly daytimeCap: number;
+        readonly batteryStart: number;
+        readonly batteryStop: number;
+        readonly activeHours: number;
+        readonly dreamEveryHours: number;
+    };
     readonly dario: { readonly baseUrl: string };
     readonly models: { readonly talk: ModelChoice; readonly dreamer: ModelChoice; readonly implementor: ModelChoice };
     readonly build: { readonly branchName: string; readonly instructions: string; readonly quietMinutes: number; readonly maxMinutes: number };

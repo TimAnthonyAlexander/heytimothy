@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { BuildService } from "./builds.ts";
 import { databaseFile, homeDir, settingsFile } from "./paths.ts";
+import { keepAwake, readBattery } from "./power.ts";
+import { Scheduler } from "./schedule.ts";
+import { Signs } from "./signs.ts";
 import { yeRunner } from "./ye.ts";
 import { FreezeService } from "./freeze.ts";
 import { handle } from "./server.ts";
@@ -18,10 +21,15 @@ const config = new SettingsService(settingsFile(home), store);
 const freeze = new FreezeService(store, config);
 store.failInterruptedBuilds();
 const builds = new BuildService(store, config, yeRunner(home));
-const work = new WorkService(store, config, freeze, builds);
-// Opens the freeze when it's due and closes one whose time ran out
-freeze.tick();
-const ticker = setInterval(() => freeze.tick(), 60_000);
+const work = new WorkService(store, config, freeze, builds, keepAwake);
+const scheduler = new Scheduler(store, config, work, { battery: readBattery, signs: new Signs(store) });
+// Opens the freeze when it's due and closes one whose time ran out; then Timothy may start on his own
+const tick = (): void => {
+    freeze.tick();
+    void scheduler.tick();
+};
+tick();
+const ticker = setInterval(tick, 60_000);
 // The app passes its own token in; one made here is printed once, for running by hand.
 const givenToken = process.env.HEYTIMOTHY_TOKEN;
 const token = givenToken ?? randomBytes(32).toString("hex");

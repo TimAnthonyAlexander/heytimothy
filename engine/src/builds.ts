@@ -96,14 +96,14 @@ export class BuildService {
         return { proposal, project, settings, before };
     }
 
-    /** Checks it may build and returns at once; Ye runs in the background */
-    async start(proposalId: number, opts: { readonly manual: boolean }): Promise<Build> {
+    /** Checks it may build and returns at once; Ye runs in the background. `auto`: Timothy started it on his own */
+    async start(proposalId: number, opts: { readonly manual: boolean; readonly auto?: boolean }): Promise<Build> {
         if (this.current) throw new BuildError("Timothy is already building something.", "busy");
         const { proposal, project, settings, before } = await this.preflight(proposalId, opts);
 
         const branch = branchFor(settings.build.branchName, proposal);
         const { model, effort } = settings.models.implementor;
-        const build = this.store.startBuild({ proposalId, projectId: project.id, branch, model });
+        const build = this.store.startBuild({ proposalId, projectId: project.id, branch, model, auto: opts.auto });
         const started = performance.now();
         const trail = trailKey("build", build.id);
         const roots = [...project.codeFolders, ...project.docFolders];
