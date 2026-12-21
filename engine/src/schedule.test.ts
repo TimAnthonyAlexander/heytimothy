@@ -21,6 +21,7 @@ const monday = (hour: number, day = 21) => new Date(2026, 11, day, hour, 0, 0, 0
 const auto: Settings["auto"] = {
     enabled: true,
     allowed: true,
+    daytime: true,
     days: "every_day",
     fromHour: 0,
     toHour: 24,
@@ -126,8 +127,17 @@ describe("when he starts on his own", () => {
         expect(plan(facts({ projects: [held] })).next).toEqual({ kind: "at", at: new Date(at + 15 * 60_000).toISOString() });
         // A dream due sooner elsewhere comes first
         expect(plan(facts({ projects: [held, project(2, { dreamDueAt: at + 5 * 60_000 })] })).next).toEqual({ kind: "at", at: new Date(at + 5 * 60_000).toISOString() });
-        // Anyone really working somewhere: waiting for them
-        expect(plan(facts({ projects: [held, project(2, { builds: 1, active: "working" })] })).next).toEqual({ kind: "waiting", projects: ["P1", "P2"], changes: false });
+        // Anyone really working somewhere: waiting for them, named only where they are
+        expect(plan(facts({ projects: [held, project(2, { builds: 1, active: "working" })] })).next).toEqual({ kind: "waiting", projects: ["P2"], changes: false });
+    });
+
+    test("a project that's yours by day waits for the night", () => {
+        const at = monday(12).getTime();
+        const night = monday(22).getTime();
+        const byNight = project(1, { builds: 1, active: "working", heldUntil: night });
+        expect(plan(facts({ projects: [byNight] })).next).toEqual({ kind: "at", at: new Date(night).toISOString() });
+        // A dream not due before the night waits for the night too
+        expect(plan(facts({ projects: [project(1, { active: "working", heldUntil: night, dreamDueAt: at + HOUR })] })).next).toEqual({ kind: "at", at: new Date(night).toISOString() });
     });
 });
 
@@ -275,6 +285,18 @@ describe("the scheduler", () => {
         expect(deps.work.current()).toBeNull();
         expect(jobs).toEqual([]);
         expect((await deps.work.now()).next).toEqual({ kind: "nothing" });
+    });
+
+    test("a project that's yours by day: nothing there until the night", async () => {
+        const { ye, jobs } = gatedYe();
+        const { deps, scheduler } = scheduled(ye);
+        const { project } = addProject(deps, "Mine", [await makeRepo()], [idea("One")]);
+        deps.config.setForProject(project.id, "auto.daytime", false);
+        await scheduler.tick();
+        expect(jobs).toEqual([]);
+        const night = new Date(noon());
+        night.setHours(22, 0, 0, 0);
+        expect((await deps.work.now()).next).toEqual({ kind: "at", at: night.toISOString() });
     });
 
     test("dreams about a project not dreamt about lately, as his own", async () => {

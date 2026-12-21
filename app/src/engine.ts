@@ -15,7 +15,22 @@ export type Health = {
 /** Something Timothy did for you in Talk, shown under his reply */
 export type TalkAction = { id: number; text: string; undoable: boolean; undone: boolean }
 
-export type TalkMessage = { id: number; role: 'you' | 'timothy'; text: string; at: string; error: string | null; actions: TalkAction[] }
+// any_time: nights and by day; nights_only: yours day to day; never: off limits
+export type ProjectMode = 'any_time' | 'nights_only' | 'never'
+
+/** A week he proposes for working on his own; your Yes applies it */
+export type Schedule = {
+  days: 'every_day' | 'weekdays' | 'weekends'
+  fromHour: number
+  toHour: number
+  daytimeCap: number
+  // `off`: you switched it off, and it stays off
+  projects: { id: number; name: string; mode: ProjectMode; off: boolean }[]
+  // replaced: he proposed another since
+  state: 'open' | 'yes' | 'not_yet' | 'replaced'
+}
+
+export type TalkMessage = { id: number; role: 'you' | 'timothy'; text: string; at: string; error: string | null; actions: TalkAction[]; schedule: Schedule | null }
 
 export type Conversation = { id: number; messages: TalkMessage[] }
 
@@ -199,6 +214,8 @@ export type Now = {
     error: string | null
     createdAt: string
   }[]
+  // The when line offers the intro to working on his own: never set up, not put off lately
+  intro: boolean
 }
 
 export type SettingValue = string | number | boolean
@@ -243,6 +260,10 @@ export const engine = {
     request<{ conversation: Conversation }>('/talk', { method: 'POST', body: JSON.stringify({ message, page }) }).then((r) => r.conversation),
   newConversation: () => request<{ conversation: Conversation }>('/talk/new', post).then((r) => r.conversation),
   undoTalkAction: (id: number) => request<{ conversation: Conversation }>(`/talk/actions/${id}/undo`, post).then((r) => r.conversation),
+  intro: (page: Looking) => request<{ conversation: Conversation }>('/talk/intro', { method: 'POST', body: JSON.stringify({ page }) }).then((r) => r.conversation),
+  answerSchedule: (messageId: number, answer: 'yes' | 'not_yet') =>
+    request<{ conversation: Conversation }>(`/talk/schedules/${messageId}`, { method: 'POST', body: JSON.stringify({ answer }) }).then((r) => r.conversation),
+  introLater: () => request<Now>('/intro/later', post),
   projects: () => request<{ projects: Project[] }>('/projects').then((r) => r.projects),
   createProject: (input: NewProject) => request<{ project: Project }>('/projects', { method: 'POST', body: JSON.stringify(input) }).then((r) => r.project),
   project: (id: number) => request<ProjectPage>(`/projects/${id}`),

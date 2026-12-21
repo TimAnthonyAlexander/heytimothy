@@ -8,10 +8,11 @@ import { rework as reworkProposal } from "./roles/reviser.ts";
 import { FreezeError, type Decision, type FreezeService } from "./freeze.ts";
 import { SettingsError, type SettingsService } from "./settings.ts";
 import type { NewProject, Store } from "./store.ts";
-import { conversation, talk as talkTo, TalkError, undoAction, type Looking } from "./talk.ts";
+import { introLater } from "./intro.ts";
+import { answerSchedule, conversation, startIntro, talk as talkTo, TalkError, undoAction, type Looking } from "./talk.ts";
 import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
-export const ENGINE_VERSION = "0.5.0";
+export const ENGINE_VERSION = "0.6.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server.
 const ALLOWED_ORIGINS = new Set(["tauri://localhost", "http://tauri.localhost", "http://localhost:1420", "http://127.0.0.1:1420"]);
@@ -131,6 +132,20 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
     }
     const undo = pathname.match(/^\/talk\/actions\/(\d+)\/undo$/);
     if (m === "POST" && undo) return json(req, 200, { conversation: await undoAction(deps, Number(undo[1])) });
+    if (m === "POST" && pathname === "/talk/intro") {
+        const body = await readBody(req);
+        return json(req, 200, { conversation: await startIntro(deps, parseLooking(body.page), req.signal) });
+    }
+    const week = pathname.match(/^\/talk\/schedules\/(\d+)$/);
+    if (m === "POST" && week) {
+        const { answer } = await readBody(req);
+        if (answer !== "yes" && answer !== "not_yet") throw new BadRequest("answer_invalid");
+        return json(req, 200, { conversation: await answerSchedule(deps, Number(week[1]), answer) });
+    }
+    if (m === "POST" && pathname === "/intro/later") {
+        introLater(deps.store);
+        return json(req, 200, await deps.work.now());
+    }
 
     if (pathname === "/settings") {
         if (m === "GET") return json(req, 200, { settings: deps.config.describe() });

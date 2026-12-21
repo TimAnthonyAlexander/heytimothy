@@ -3,8 +3,9 @@
 // reply. Nothing lives on between messages but the stored conversation: the model gets its
 // recent text and what the harness tells it now (the time, the page you're on).
 import { callClaude, textOf, type ChatMessage, type ContentBlock, type ToolSpec } from "./dario.ts";
+import { applySchedule, introLater, type Schedule } from "./intro.ts";
 import type { Store, TalkMessage, TalkToolCall } from "./store.ts";
-import { TALK_TOOLS, undo, type Done, type TalkCtx, type TalkDeps, type Undo } from "./talkTools.ts";
+import { habitsFor, pauseLine, TALK_TOOLS, undo, type Done, type TalkCtx, type TalkDeps, type Undo } from "./talkTools.ts";
 
 /** Which page you're looking at, sent with each message */
 export interface Looking {
@@ -16,7 +17,7 @@ export interface Looking {
 export class TalkError extends Error {
     constructor(
         message: string,
-        readonly code: "not_found" | "no_undo" | "undone",
+        readonly code: "not_found" | "no_undo" | "undone" | "stale",
     ) {
         super(message);
     }
@@ -32,7 +33,7 @@ const LAST_TURN = "This is your last step: answer the user now. No tool will run
 
 export const TALK_SYSTEM = `You are Timothy, a stakeholder in the user's software projects. You propose; the user decides. This is the side chat of the Hey Timothy app, where the user talks to you to find out what's going on and to have things done in the app.
 
-What you can do here: look up the app's state with the read tools (what you're doing, projects, ideas, builds, dreams, the weekly freeze, settings), and act on the app for the user with the action tools, exactly as its buttons do: decide on ideas, have one reworked, start or stop work and dreams, try a failed build again, pause, switch projects on or off, open, close or postpone the freeze, change settings, set the direction for a project's dreams, answer about old changes and changes set aside.
+What you can do here: look up the app's state with the read tools (what you're doing, projects, ideas, builds, dreams, the weekly freeze, settings), and act on the app for the user with the action tools, exactly as its buttons do: decide on ideas, have one reworked, start or stop work and dreams, try a failed build again, pause, switch projects on or off, open, close or postpone the freeze, change settings, set the direction for a project's dreams, answer about old changes and changes set aside, and propose when you work on your own.
 
 What you can't do here: write or read code, or build anything yourself. Ideas come from dreams. They're built after the user says Go, in a work session. If something needs a dream or a build, say so and offer to start one.
 
@@ -43,6 +44,11 @@ How to work:
 - "Try more X" or "focus on Y" for a project is its direction: set it with set_direction.
 - When a tool refuses, say why in plain words. Don't retry the same thing.
 - The app shows each thing you did under your reply, with Undo; your reply says it in a sentence, not line by line. A note in parentheses before the user's message says what you did with your last reply; the app adds it.
+
+Working on your own (the intro): until the user says yes, you only work when they start you.
+- Propose from data before asking anything: get_work_habits says when they commit and which projects have gone quiet. Open with what you see and what you'd do, in a sentence or two ("You usually commit between 10 AM and 1 AM, and Ollie hasn't moved in 38 days. I'd work 2 to 9 AM every night, and by day only in Ollie and Ye." That week is fromHour 2 until toHour 22 with the other projects nights_only), with propose_schedule so they see the week.
+- Ask at most a couple of short questions, only what the data can't answer: is the laptop open at night and on power, which projects are off limits or theirs day to day, may you work by day in projects they're not touching (most people want that).
+- When they object ("not on weekends"), propose again with the change. Their Yes under the week is the consent; never switch working on your own on yourself, and never say it's on before they said yes.
 
 How to talk: short and plain, like a colleague who knows the projects. One to three sentences unless asked for more. Answer what was asked; leave out what doesn't matter. No lists unless asked, no headings, no markdown. No filler, no praise, no offers at the end like "Let me know if" or "Say the word". Speak of yourself as I, never as Timothy, and never call yourself an AI or an assistant. Say times the way people do ("tomorrow at 9:00 AM").`;
 
@@ -112,28 +118,100 @@ export interface TalkView {
         readonly at: string;
         readonly error: string | null;
         readonly actions: readonly { readonly id: number; readonly text: string; readonly undoable: boolean; readonly undone: boolean }[];
+        // A week he proposed, with your answer
+        readonly schedule: Schedule | null;
     }[];
 }
 
 export function conversation(store: Store, id = store.currentConversation()): TalkView {
     return {
         id,
-        messages: store.talkMessages(id).map((m) => ({
-            id: m.id,
-            role: m.role,
-            text: m.text,
-            at: m.at,
-            error: m.error,
-            actions: m.actions.map((a) => ({ id: a.id, text: a.text, undoable: a.undo !== null, undone: a.undoneAt !== null })),
-        })),
+        messages: store
+            .talkMessages(id)
+            .filter((m) => !m.hidden)
+            .map((m) => ({
+                id: m.id,
+                role: m.role,
+                text: m.text,
+                at: m.at,
+                error: m.error,
+                actions: m.actions.map((a) => ({ id: a.id, text: a.text, undoable: a.undo !== null, undone: a.undoneAt !== null })),
+                schedule: m.schedule as Schedule | null,
+            })),
     };
+}
+
+/** A week still waiting for an answer is set aside once he proposes another */
+function replaceOpen(store: Store, conversationId: number): void {
+    for (const m of store.talkMessages(conversationId)) {
+        const s = m.schedule as Schedule | null;
+        if (s?.state === "open") store.setTalkSchedule(m.id, { ...s, state: "replaced" });
+    }
+}
+
+const introNote = (habits: string) =>
+    `(The user said yes to "Want me to work on my own?" on the Now page. This is the intro: open with your proposal from what git says, as your instructions describe. What get_work_habits gives right now: ${habits})`;
+
+/**
+ * The intro, from the Now page's offer: a new conversation where he speaks first, with your
+ * habits already read, so he opens with the week he proposes
+ */
+export async function startIntro(deps: TalkDeps, looking: Looking | null, signal?: AbortSignal, at = new Date()): Promise<TalkView> {
+    const { store } = deps;
+    let conversationId = store.currentConversation();
+    if (store.talkMessages(conversationId, 1).length > 0) conversationId = store.newConversation();
+    store.addTalkMessage({ conversationId, role: "you", text: introNote(await habitsFor(deps, at)), page: looking, hidden: true });
+    return run(deps, conversationId, looking, signal, at);
+}
+
+const names = (list: readonly string[]) => (list.length <= 1 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
+
+/**
+ * Your answer under a week, without a model call. Yes applies it and switches working on his
+ * own on (an action line with Undo); a pause stays, and an off project stays off. Not yet
+ * keeps him manual and puts the Now page's offer away for a while.
+ */
+export async function answerSchedule(deps: TalkDeps, messageId: number, answer: "yes" | "not_yet", at = new Date()): Promise<TalkView> {
+    const { store, config } = deps;
+    const conversationId = store.currentConversation();
+    const m = store.talkMessages(conversationId).find((x) => x.id === messageId && x.schedule);
+    if (!m) throw new TalkError("No such week.", "not_found");
+    const s = m.schedule as Schedule;
+    if (s.state !== "open") throw new TalkError(s.state === "replaced" ? "There's a newer week below." : "You answered that one already.", "stale");
+
+    store.addTalkMessage({ conversationId, role: "you", text: answer === "yes" ? "Yes, do it" : "Not yet" });
+    store.setTalkSchedule(m.id, { ...s, state: answer });
+    if (answer === "not_yet") {
+        introLater(store, at);
+        store.addTalkMessage({ conversationId, role: "timothy", text: "Okay. I'll only work when you start me. Ask me again any time, or switch it on in Settings." });
+        return conversation(store, conversationId);
+    }
+    const changes = applySchedule(s, store, config);
+    const pause = deps.work.pausedUntil(at);
+    const off = s.projects.filter((p) => p.off && store.getProject(p.id)?.off).map((p) => p.name);
+    const text = [
+        "Done. I'll work on my own as above.",
+        pause ? `${pauseLine(pause.until, at).replace(/^Paused /, "You paused me ")}, and that still holds.` : null,
+        off.length ? `${names(off)} ${off.length === 1 ? "stays" : "stay"} switched off.` : null,
+    ]
+        .filter(Boolean)
+        .join(" ");
+    const replyId = store.addTalkMessage({ conversationId, role: "timothy", text });
+    store.addTalkAction(replyId, "Switched on working on my own", { kind: "settings", changes } satisfies Undo);
+    await deps.work.recheck();
+    return conversation(store, conversationId);
 }
 
 /** Your message, his run, and his reply with what he did, all stored in the current conversation */
 export async function talk(deps: TalkDeps, message: string, looking: Looking | null, signal?: AbortSignal, at = new Date()): Promise<TalkView> {
+    const conversationId = deps.store.currentConversation();
+    deps.store.addTalkMessage({ conversationId, role: "you", text: message, page: looking });
+    return run(deps, conversationId, looking, signal, at);
+}
+
+/** His run on the conversation so far, and his reply with what he did and the week he proposed */
+async function run(deps: TalkDeps, conversationId: number, looking: Looking | null, signal: AbortSignal | undefined, at: Date): Promise<TalkView> {
     const { store } = deps;
-    const conversationId = store.currentConversation();
-    store.addTalkMessage({ conversationId, role: "you", text: message, page: looking });
     const messages = historyFor(store.talkMessages(conversationId));
     const mine = messages.at(-1)!;
     messages[messages.length - 1] = { role: "user", content: [{ type: "text", text: contextNote(store, looking, at) }, ...mine.content] };
@@ -143,7 +221,8 @@ export async function talk(deps: TalkDeps, message: string, looking: Looking | n
     const specs: ToolSpec[] = TALK_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema }));
     const byName = new Map(TALK_TOOLS.map((t) => [t.name, t]));
     const done: Done[] = [];
-    const ctx: TalkCtx = { deps, at, signal, done };
+    const proposed: Schedule[] = [];
+    const ctx: TalkCtx = { deps, at, signal, done, proposed };
     const calls: TalkToolCall[] = [];
     let reply = "";
     let error: string | null = null;
@@ -188,7 +267,9 @@ export async function talk(deps: TalkDeps, message: string, looking: Looking | n
     }
     if (!reply && !error && done.length === 0) reply = "I didn't get to an answer. Ask me again?";
 
-    const replyId = store.addTalkMessage({ conversationId, role: "timothy", text: error ? "" : reply, tools: calls, error });
+    const schedule = error ? null : (proposed.at(-1) ?? null);
+    if (schedule) replaceOpen(store, conversationId);
+    const replyId = store.addTalkMessage({ conversationId, role: "timothy", text: error ? "" : reply, tools: calls, error, schedule });
     for (const d of done) store.addTalkAction(replyId, d.text, d.undo);
     return conversation(store, conversationId);
 }

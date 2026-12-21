@@ -55,6 +55,15 @@ export const SETTINGS: readonly SettingDef[] = [
         perProject: true,
     },
     {
+        path: "auto.daytime",
+        group: "Working on his own",
+        label: "By day too",
+        description: "Whether he may also start here on his own between 8 AM and 10 PM. Off: only at night, for a project that's yours day to day.",
+        kind: "boolean",
+        default: true,
+        perProject: true,
+    },
+    {
         path: "auto.days",
         group: "Working on his own",
         label: "Days",

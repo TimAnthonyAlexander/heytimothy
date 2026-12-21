@@ -5,6 +5,8 @@
 import { basename } from "node:path";
 import type { Aside } from "./aside.ts";
 import type { Decision, FreezeService } from "./freeze.ts";
+import { workHabits } from "./habits.ts";
+import { currentSchedule, DAYS, MODES, proposal, scheduleWords, type Schedule, type SettingChange } from "./intro.ts";
 import { rework } from "./roles/reviser.ts";
 import type { Tool } from "./roles/runner.ts";
 import type { SettingValue } from "./config/registry.ts";
@@ -29,7 +31,9 @@ export type Undo =
     | { readonly kind: "resume" }
     | { readonly kind: "switch"; readonly projectId: number; readonly on: boolean }
     // A setting back to its earlier value; null: it had none of its own
-    | { readonly kind: "setting"; readonly projectId: number | null; readonly path: string; readonly value: SettingValue | null };
+    | { readonly kind: "setting"; readonly projectId: number | null; readonly path: string; readonly value: SettingValue | null }
+    // Several settings back at once, the last changed first
+    | { readonly kind: "settings"; readonly changes: readonly SettingChange[] };
 
 export interface Done {
     readonly text: string;
@@ -42,6 +46,8 @@ export interface TalkCtx {
     readonly signal?: AbortSignal;
     // What he did this turn, in order
     readonly done: Done[];
+    // Weeks he proposed this turn; the last one shows under his reply
+    readonly proposed: Schedule[];
 }
 
 // A tool result never grows past this
@@ -143,6 +149,48 @@ const did = (ctx: TalkCtx, text: string, undo: Undo | null = null): string => {
     ctx.done.push({ text, undo });
     return json({ done: text });
 };
+
+/** What get_work_habits gives: your git habits per project and overall, and working on his own as it is set */
+export async function habitsFor(deps: TalkDeps, at: Date): Promise<string> {
+    const h = await workHabits(deps.store, deps.store.listProjects(), at);
+    const now = currentSchedule(deps.store, deps.config);
+    const a = deps.config.effective().auto;
+    return json({
+        units: "local time; byWeekday is Monday first; byHour is 0 to 23; usualHours.to is exclusive",
+        since: h.since,
+        yoursOnly: h.yoursOnly,
+        commits: h.commits,
+        byWeekday: h.byWeekday,
+        byHour: h.byHour,
+        usualHours: h.usualHours,
+        quietHours: h.quietHours,
+        projects: h.projects.map((p) => {
+            const set = now.projects.find((x) => x.id === p.projectId)!;
+            return {
+                projectId: p.projectId,
+                name: p.name,
+                off: set.off,
+                mode: set.mode,
+                repos: p.repos,
+                commits: p.commits,
+                ...(p.commits ? { byWeekday: p.byWeekday, byHour: p.byHour, usualHours: p.usualHours } : {}),
+                lastCommitAt: p.lastCommitAt,
+                quietDays: p.quietDays,
+            };
+        }),
+        workingOnHisOwn: {
+            enabled: a.enabled,
+            setUp: deps.config.autoSetUp(),
+            days: now.days,
+            fromHour: now.fromHour,
+            toHour: now.toHour,
+            daytimeCap: now.daytimeCap,
+            batteryStart: a.batteryStart,
+            activeHours: a.activeHours,
+        },
+        pause: deps.work.pausedUntil(at),
+    });
+}
 
 const PROJECT_ID = { type: "integer", description: "The project's id (list_projects)" };
 const IDEA_ID = { type: "integer", description: "The idea's id (list_ideas)" };
@@ -320,6 +368,33 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
         },
     ),
 
+    read(
+        "get_work_habits",
+        "When the user works, from git over the last 90 days: their commits per project and overall by weekday and hour, the hours they usually commit, each project's last commit and how many days it's been quiet; and working on your own as it's set now (each project's mode: any_time, nights_only or never).",
+        {},
+        async (_, { deps, at }) => habitsFor(deps, at),
+    ),
+
+    act(
+        "propose_schedule",
+        "Propose when you work on your own, as a week the user sees under your reply with Yes, do it and Not yet. Nothing changes until they say yes; their yes applies it and switches working on your own on. Propose again to change it (the old one is replaced). One window a day: fromHour until toHour (22 until 7 is nights; a night belongs to the day it began; 0 until 24 is any time). Inside it, the night (10 PM to 8 AM) has no limit and the day (8 AM to 10 PM) allows daytimeCap builds or dreams a day; 0 means nothing by day. projects: per project any_time, nights_only (theirs day to day) or never (off limits); ones left out keep what they have. A project switched off stays off.",
+        {
+            days: { type: "string", enum: DAYS },
+            fromHour: { type: "integer", minimum: 0, maximum: 23 },
+            toHour: { type: "integer", minimum: 0, maximum: 24 },
+            daytimeCap: { type: "integer", minimum: 0, maximum: 50 },
+            projects: {
+                type: "array",
+                items: { type: "object", properties: { projectId: PROJECT_ID, mode: { type: "string", enum: MODES } }, required: ["projectId", "mode"] },
+            },
+        },
+        ["days", "fromHour", "toHour", "daytimeCap"],
+        async (input, ctx) => {
+            const s = proposal(input, ctx.deps.store, ctx.deps.config);
+            ctx.proposed.push(s);
+            return json({ shown: scheduleWords(s), note: "The user sees this week drawn under your reply, with Yes, do it and Not yet. Say what you propose in a sentence or two, as a proposal (nothing is set yet); don't repeat it hour by hour or explain the buttons." });
+        },
+    ),
     act(
         "decide_idea",
         "Decide on an idea, as the Go / Defer / Veto buttons do. go: build it; defer: not this week; veto: drop it; undo: back to undecided.",
@@ -457,6 +532,7 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
             const value = input.value === undefined ? null : (input.value as SettingValue | null);
             const before = config.describe(project?.id).find((s) => s.path === path);
             if (!before) throw new Error(project ? `${path} isn't a setting a project may set.` : `There's no setting ${path}.`);
+            if (path === "auto.enabled" && value === true && !config.autoSetUp()) throw new Error("Working on your own isn't set up yet: propose a week with propose_schedule. The user's Yes under it switches it on.");
             const own = before.origin === (project ? "project" : "central") ? before.value : null;
             if (project) config.setForProject(project.id, path, value);
             else config.setCentral(path, value);
@@ -539,5 +615,12 @@ export async function undo(deps: TalkDeps, u: Undo, at = new Date()): Promise<vo
         case "setting":
             if (u.projectId === null) deps.config.setCentral(u.path, u.value);
             else deps.config.setForProject(u.projectId, u.path, u.value);
+            return;
+        case "settings":
+            for (const c of [...u.changes].reverse()) {
+                if (c.projectId === null) deps.config.setCentral(c.path, c.value);
+                else if (deps.store.getProject(c.projectId)) deps.config.setForProject(c.projectId, c.path, c.value);
+            }
+            await deps.work.recheck();
     }
 }

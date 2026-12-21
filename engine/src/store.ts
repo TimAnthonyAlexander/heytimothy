@@ -175,6 +175,10 @@ const MIGRATIONS: readonly string[] = [
         undo TEXT,
         undone_at TEXT
     );`,
+    // The intro to working on his own: a message only the model sees (what the harness tells
+    // him to open with), and a week he proposes, shown under his reply
+    `ALTER TABLE talk_message ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE talk_message ADD COLUMN schedule TEXT;`,
 ];
 
 export type ProposalKind = "fix" | "feature" | "business";
@@ -420,6 +424,10 @@ export interface TalkMessage {
     readonly tools: readonly TalkToolCall[];
     readonly error: string | null;
     readonly actions: readonly TalkAction[];
+    // Only the model sees it
+    readonly hidden: boolean;
+    // A week he proposed with this reply
+    readonly schedule: unknown;
 }
 
 const toTalkAction = (r: Record<string, unknown>): TalkAction => ({
@@ -851,12 +859,21 @@ export class Store {
         return (this.db.query("INSERT INTO talk_conversation (started_at) VALUES ($at) RETURNING id").get({ at: now() }) as { id: number }).id;
     }
 
-    addTalkMessage(m: { conversationId: number; role: TalkMessage["role"]; text: string; page?: unknown; tools?: readonly TalkToolCall[]; error?: string | null }): number {
+    addTalkMessage(m: {
+        conversationId: number;
+        role: TalkMessage["role"];
+        text: string;
+        page?: unknown;
+        tools?: readonly TalkToolCall[];
+        error?: string | null;
+        hidden?: boolean;
+        schedule?: unknown;
+    }): number {
         return (
             this.db
                 .query(
-                    `INSERT INTO talk_message (conversation_id, at, role, text, page, tools, error)
-                     VALUES ($conversationId, $at, $role, $text, $page, $tools, $error) RETURNING id`,
+                    `INSERT INTO talk_message (conversation_id, at, role, text, page, tools, error, hidden, schedule)
+                     VALUES ($conversationId, $at, $role, $text, $page, $tools, $error, $hidden, $schedule) RETURNING id`,
                 )
                 .get({
                     conversationId: m.conversationId,
@@ -866,8 +883,14 @@ export class Store {
                     page: m.page == null ? null : JSON.stringify(m.page),
                     tools: JSON.stringify(m.tools ?? []),
                     error: m.error ?? null,
+                    hidden: m.hidden ? 1 : 0,
+                    schedule: m.schedule == null ? null : JSON.stringify(m.schedule),
                 }) as { id: number }
         ).id;
+    }
+
+    setTalkSchedule(messageId: number, schedule: unknown): void {
+        this.db.query("UPDATE talk_message SET schedule = $schedule WHERE id = $id").run({ id: messageId, schedule: JSON.stringify(schedule) });
     }
 
     addTalkAction(messageId: number, text: string, undo: unknown): void {
@@ -892,6 +915,8 @@ export class Store {
             tools: JSON.parse(r.tools as string) as TalkToolCall[],
             error: (r.error as string | null) ?? null,
             actions: actions.filter((a) => a.messageId === r.id),
+            hidden: r.hidden === 1,
+            schedule: r.schedule ? JSON.parse(r.schedule as string) : null,
         }));
     }
 

@@ -88,6 +88,8 @@ describe("the conversation", () => {
             tools: [],
             error,
             actions: actions.map((a, i) => ({ id: i, messageId: id, text: a, undo: null, undoneAt: null })),
+            hidden: false,
+            schedule: null,
         });
         const h = historyFor([msg(1, "you", "Go on Offline"), msg(2, "timothy", "Done.", ["Said Go to Offline lessons"]), msg(3, "you", "Again"), msg(4, "timothy", "", [], "dario down"), msg(5, "you", "Hello?")]);
         expect(h.map((m) => m.role)).toEqual(["user", "assistant", "user"]);

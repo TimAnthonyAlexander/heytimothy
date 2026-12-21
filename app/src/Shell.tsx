@@ -1,4 +1,4 @@
-import { useState, type ElementType } from 'react'
+import { useCallback, useState, type ElementType } from 'react'
 import { Box, Button, ButtonBase, IconButton, Tooltip, Typography } from '@mui/material'
 import { Activity, ChevronRight, MessageCircle, Plus, Presentation, Settings, Snowflake, Wallet } from 'lucide-react'
 import { NavLink, Outlet, useMatches } from 'react-router'
@@ -7,6 +7,7 @@ import { useEngineHealth } from './engine'
 import { isWorking, statusLine, useNow } from './now'
 import { switchProject, useProjects } from './projects'
 import { TalkPanel } from './Talk'
+import { useIntroAsked } from './talkContext'
 import { itemSx } from './ui/item'
 import { Mark } from './ui/Mark'
 import { switchHint, switchLabel } from './voice'
@@ -228,6 +229,8 @@ export function Shell() {
       // Blocked storage: the panel is just closed next time
     }
   }
+  // The Now page's offer opens Talk; the panel starts the intro
+  useIntroAsked(useCallback(() => setTalkOpen(true), []))
 
   return (
     <Box sx={{ height: '100vh', display: 'flex', bgcolor: 'var(--ui-sidebar)', overflow: 'hidden' }}>

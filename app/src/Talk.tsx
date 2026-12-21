@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Box, ButtonBase, IconButton, InputBase, Tooltip, Typography, type Theme } from '@mui/material'
 import { ArrowUp, Check, Plus, X } from 'lucide-react'
 import { useLocation } from 'react-router'
 import { engine, type Conversation, type Looking, type TalkAction, type TalkMessage } from './engine'
 import { refreshNow } from './now'
 import { reloadProjects } from './projects'
-import { announceChange, viewedIdea } from './talkContext'
+import { announceChange, takeIntro, useIntroAsked, viewedIdea } from './talkContext'
 import { Presence } from './ui/Presence'
+import { WeekView } from './WeekView'
 
 export const TALK_WIDTH = 380
 
@@ -15,9 +16,9 @@ export const TALK_WIDTH = 380
 let kept: Conversation | null = null
 let sending: { text: string; done: Promise<Conversation> } | null = null
 
+// An empty text: the intro, where he speaks first
 function sendMessage(text: string, page: Looking): Promise<Conversation> {
-  const done = engine
-    .talk(text, page)
+  const done = (text ? engine.talk(text, page) : engine.intro(page))
     .then((c) => {
       kept = c
       if (c.messages[c.messages.length - 1]?.actions.length) changed()
@@ -90,7 +91,9 @@ function ActionLine({ action, onUndo, busy }: { action: TalkAction; onUndo: () =
   )
 }
 
-function Message({ m, first, onUndo, undoing }: { m: TalkMessage; first: boolean; onUndo: (id: number) => void; undoing: number | null }) {
+type Answer = (messageId: number, answer: 'yes' | 'not_yet') => void
+
+function Message({ m, first, onUndo, undoing, onAnswer, answering }: { m: TalkMessage; first: boolean; onUndo: (id: number) => void; undoing: number | null; onAnswer: Answer; answering: boolean }) {
   if (m.role === 'you') {
     return (
       <Box sx={{ alignSelf: 'flex-end', maxWidth: '88%', mt: first ? 0 : 1.75, px: 1.5, py: 0.875, borderRadius: '14px', bgcolor: 'var(--ui-fill)', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
@@ -114,6 +117,7 @@ function Message({ m, first, onUndo, undoing }: { m: TalkMessage; first: boolean
           ))}
         </Box>
       )}
+      {m.schedule && <WeekView week={m.schedule} busy={answering} onAnswer={(a) => onAnswer(m.id, a)} />}
     </Said>
   )
 }
@@ -137,6 +141,7 @@ export function TalkPanel({ onClose }: { onClose: () => void }) {
   const [draft, setDraft] = useState('')
   const [problem, setProblem] = useState<string>()
   const [undoing, setUndoing] = useState<number | null>(null)
+  const [answering, setAnswering] = useState(false)
   const looking = useLooking()
   const input = useRef<HTMLTextAreaElement>(null)
   const end = useRef<HTMLDivElement>(null)
@@ -147,10 +152,35 @@ export function TalkPanel({ onClose }: { onClose: () => void }) {
     setConversationState(c)
   }
 
+  // The intro from the Now page's offer: a new conversation where he speaks first
+  const intro = async () => {
+    if (sending) return
+    setProblem(undefined)
+    setPending('')
+    try {
+      setConversationState(await sendMessage('', looking()))
+    } catch (err) {
+      setProblem((err as Error).message)
+    } finally {
+      setPending(null)
+    }
+  }
+  const latestIntro = useRef(intro)
+  latestIntro.current = intro
+  useIntroAsked(
+    useCallback(() => {
+      if (takeIntro()) void latestIntro.current()
+    }, []),
+  )
+
   useEffect(() => {
     input.current?.focus()
     if (sending) {
       sending.done.then(setConversationState, (e: Error) => setProblem(e.message)).finally(() => setPending(null))
+      return
+    }
+    if (takeIntro()) {
+      void latestIntro.current()
       return
     }
     engine.conversation().then(setConversation, (e: Error) => setProblem(e.message))
@@ -190,6 +220,19 @@ export function TalkPanel({ onClose }: { onClose: () => void }) {
     }
   }
 
+  const answer = async (messageId: number, a: 'yes' | 'not_yet') => {
+    setProblem(undefined)
+    setAnswering(true)
+    try {
+      setConversation(await engine.answerSchedule(messageId, a))
+      changed()
+    } catch (err) {
+      setProblem((err as Error).message)
+    } finally {
+      setAnswering(false)
+    }
+  }
+
   const startOver = async () => {
     setProblem(undefined)
     try {
@@ -200,7 +243,8 @@ export function TalkPanel({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const messages = conversation?.messages ?? []
+  // While he opens the intro, the conversation before it is gone already
+  const messages = pending === '' ? [] : (conversation?.messages ?? [])
   const empty = messages.length === 0 && !busy
 
   return (
@@ -243,11 +287,20 @@ export function TalkPanel({ onClose }: { onClose: () => void }) {
           </Typography>
         )}
         {messages.map((m, i) => (
-          <Message key={m.id} m={m} first={i === 0} onUndo={(id) => void undo(id)} undoing={undoing} />
+          <Message key={m.id} m={m} first={i === 0} onUndo={(id) => void undo(id)} undoing={undoing} onAnswer={(id, a) => void answer(id, a)} answering={answering || busy} />
         ))}
         {pending !== null && (
           <>
-            <Message m={{ id: -1, role: 'you', text: pending, at: '', error: null, actions: [] }} first={messages.length === 0} onUndo={() => {}} undoing={null} />
+            {pending && (
+              <Message
+                m={{ id: -1, role: 'you', text: pending, at: '', error: null, actions: [], schedule: null }}
+                first={messages.length === 0}
+                onUndo={() => {}}
+                undoing={null}
+                onAnswer={() => {}}
+                answering
+              />
+            )}
             {/* His eye wanders while he works out an answer */}
             <Said thinking>
               <Typography sx={shimmerSx}>Thinking…</Typography>

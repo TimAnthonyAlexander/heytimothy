@@ -17,6 +17,7 @@ export interface Settings {
     readonly auto: {
         readonly enabled: boolean;
         readonly allowed: boolean;
+        readonly daytime: boolean;
         readonly days: string;
         readonly fromHour: number;
         readonly toHour: number;
@@ -51,6 +52,8 @@ export interface DescribedSetting extends SettingDef {
 }
 
 export class SettingsError extends Error {}
+
+const AUTO_SET_UP = "auto.setUp";
 
 type Flat = Record<string, SettingValue>;
 
@@ -148,6 +151,13 @@ export class SettingsService {
         writeFileSync(tmp, JSON.stringify(nest(next), null, 2) + "\n");
         renameSync(tmp, this.file);
         this.central = next;
+        // You've chosen about working on his own once: the intro isn't offered anymore
+        if (path === "auto.enabled" && value !== null) this.store.setState(AUTO_SET_UP, new Date().toISOString());
+    }
+
+    /** Whether working on his own was ever set: switched on now, or set either way before */
+    autoSetUp(): boolean {
+        return this.effective().auto.enabled || this.store.getState(AUTO_SET_UP) !== null;
     }
 
     /** Sets a project's own value; null makes it follow the central one again */

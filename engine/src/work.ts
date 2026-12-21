@@ -8,6 +8,7 @@ import type { Aside, OldChanges, StashView } from "./aside.ts";
 import { BuildError, type BuildService, type HandBack } from "./builds.ts";
 import { DreamError, dreamSettled, startDream, stopDream } from "./dreams.ts";
 import type { FreezeService } from "./freeze.ts";
+import { introOffered } from "./intro.ts";
 import type { SettingsService } from "./settings.ts";
 import { lastActivity, repoRoot } from "./git.ts";
 import type { Build, Hold, Project, Proposal, Store } from "./store.ts";
@@ -143,6 +144,8 @@ export interface Now {
     readonly oldChanges: readonly OldChanges[];
     // Your changes set aside by a build, until you say put back or keep aside
     readonly stashes: readonly StashView[];
+    // The when line offers the intro to working on his own: never set up, not put off lately
+    readonly intro: boolean;
 }
 
 // How long "lairner is yours" stays: on the Now page, and in the widget before it goes
@@ -493,6 +496,7 @@ export class WorkService {
                   .slice(0, 8);
 
         const pause = this.pausedUntil(at);
+        const next: Next = this.schedule ? this.schedule(at) : pause ? { kind: "paused", until: pause.until } : { kind: "manual" };
         const s = this.session;
         const button: Now["button"] = s
             ? { action: "stop", count: 0, disabled: s.stopping ? "Stops when the current one is done." : null }
@@ -508,7 +512,7 @@ export class WorkService {
             projects,
             session: this.current(),
             nextFreezeAt: open ? null : this.freeze.nextAt(at).toISOString(),
-            next: this.schedule ? this.schedule(at) : pause ? { kind: "paused", until: pause.until } : { kind: "manual" },
+            next,
             queue,
             failed,
             failedDreams,
@@ -519,6 +523,7 @@ export class WorkService {
             parked: this.parked().map((b) => ({ buildId: b.id, proposalId: b.proposalId, projectId: b.projectId, project: name(b.projectId), title: this.store.getProposal(b.proposalId)?.title ?? "", hold: b.hold })),
             oldChanges: (this.aside?.questions() ?? []).filter((q) => !this.store.getProject(q.projectId)?.off),
             stashes: this.aside ? await this.aside.stashes() : [],
+            intro: next.kind === "manual" && introOffered(this.store, this.config, at),
         };
     }
 

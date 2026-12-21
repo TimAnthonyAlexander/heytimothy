@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { Box, Link } from '@mui/material'
 import { Link as RouterLink } from 'react-router'
-import type { Need, Now } from './engine'
+import type { Need, Now, Schedule } from './engine'
 import { when, When } from './ui/When'
 
 // What Timothy says on the Now page, in his own words, from the facts the engine has.
@@ -288,6 +288,63 @@ export function dreamFailedLine(project: string, error: string | null): string {
   if (error?.startsWith('Stopped: you switched')) return `I stopped dreaming about ${project} when you switched it off.`
   return `My dream about ${project} failed. ${shortPath(error ?? '')}`.trim()
 }
+
+/** The when line's offer, while working on his own was never set up */
+export const INTRO_OFFER = 'I only work when you start me. Want me to work on my own?'
+export const INTRO_YES = 'Set it up'
+export const INTRO_LATER = 'Not now'
+
+/** An hour as people say it: "2 AM", "noon", "midnight" */
+export const hourSaid = (h: number) => (h % 24 === 0 ? 'midnight' : h === 12 ? 'noon' : h < 12 ? `${h} AM` : `${h - 12} PM`)
+
+// Daytime, when the daily limit counts (the engine's DAYTIME)
+const DAY_FROM = 8
+const DAY_TO = 22
+
+export type Cell = 'night' | 'day' | null
+
+/**
+ * The week as he'd work it: seven rows, Monday first, of 24 hours each; night where he may
+ * work freely, day where the daily limit counts. A night belongs to the day it began, as in
+ * the engine's schedule.
+ */
+export function weekRows(s: Pick<Schedule, 'days' | 'fromHour' | 'toHour' | 'daytimeCap'>): Cell[][] {
+  const allowed = (day: number) => s.days === 'every_day' || (s.days === 'weekdays' ? day >= 1 && day <= 5 : day === 0 || day === 6)
+  const from = Math.floor(s.fromHour)
+  const to = Math.floor(s.toHour)
+  const inside = (day: number, h: number) =>
+    from === to || (from === 0 && to >= 24) ? allowed(day) : from < to ? h >= from && h < to && allowed(day) : h >= from ? allowed(day) : h < to && allowed((day + 6) % 7)
+  return Array.from({ length: 7 }, (_, row) =>
+    Array.from({ length: 24 }, (_, h): Cell => {
+      if (!inside((row + 1) % 7, h)) return null
+      if (h < DAY_FROM || h >= DAY_TO) return 'night'
+      return s.daytimeCap > 0 ? 'day' : null
+    }),
+  )
+}
+
+/** A proposed week in words, beside its drawing */
+export function weekLines(s: Schedule): { hours: string; night: string | null; day: string; projects: { label: string; names: string }[] } {
+  const days = { every_day: 'Every day', weekdays: 'Monday to Friday', weekends: 'Saturday and Sunday' }[s.days]
+  const anyTime = s.fromHour === s.toHour || (s.fromHour === 0 && s.toHour >= 24)
+  const named = (mode: Schedule['projects'][number]['mode']) => names(s.projects.filter((p) => !p.off && p.mode === mode).map((p) => p.name))
+  const off = names(s.projects.filter((p) => p.off).map((p) => p.name))
+  const cells = weekRows(s).flat()
+  return {
+    hours: anyTime ? `${days}, any time` : `${days}, ${hourSaid(s.fromHour)} to ${hourSaid(s.toHour)}`,
+    night: cells.includes('night') ? 'At night, as much as there is to do' : null,
+    day: !cells.includes('day') ? 'Nothing by day' : `By day (8 AM to 10 PM), at most ${count(s.daytimeCap, 'build or dream', 'builds or dreams')} a day`,
+    projects: [
+      { label: 'Any time', names: named('any_time') },
+      { label: 'Only at night', names: named('nights_only') },
+      { label: 'Never', names: named('never') },
+      { label: 'Switched off, stays off', names: off },
+    ].filter((p) => p.names),
+  }
+}
+
+/** What happened to a week he proposed, under it */
+export const weekState = (state: Schedule['state']) => ({ open: null, yes: 'You said yes', not_yet: 'Not yet', replaced: 'Changed below' })[state]
 
 /** A project switched off, on its page */
 export const offLine = (project: string) => `Timothy leaves ${project} alone.`

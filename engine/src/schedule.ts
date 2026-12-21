@@ -117,8 +117,15 @@ export function plan(f: PlanFacts): Plan {
     const held = mine.filter((p) => p.active && (p.builds > 0 || due(p)));
     // Held only by a pause with a set time (you paused him and aren't otherwise there): he knows when he goes on
     const timed = held.every((p) => p.heldUntil !== undefined);
-    if (held.length && !timed) return { next: { kind: "waiting", projects: held.map((p) => p.name), changes: held.every((p) => p.active === "changes") } };
-    const soonest = Math.min(...mine.flatMap((p) => (p.heldUntil !== undefined && (p.builds > 0 || due(p)) ? [p.heldUntil] : p.dreamDueAt === null ? [] : [p.dreamDueAt])));
+    const there = held.filter((p) => p.heldUntil === undefined);
+    if (held.length && !timed) return { next: { kind: "waiting", projects: there.map((p) => p.name), changes: there.every((p) => p.active === "changes") } };
+    const soonest = Math.min(
+        ...mine.flatMap((p) => {
+            const ready = p.builds > 0 ? now : p.dreamDueAt;
+            if (ready === null) return [];
+            return [p.heldUntil !== undefined ? Math.max(p.heldUntil, ready) : ready];
+        }),
+    );
     if (!Number.isFinite(soonest)) return { next: { kind: "nothing" } };
     const d = new Date(soonest);
     const at = inWindow(d, a) ? d : firstInWindow(nextHour(d), a);
@@ -246,6 +253,8 @@ export class Scheduler {
                 const holds = paused.flatMap((b) => (b.hold.until !== null && Date.parse(b.hold.until) > now ? [Date.parse(b.hold.until)] : []));
                 const lastAt = Math.max(signs.lastAt, ...paused.filter((b) => b.hold.done).map((b) => Date.parse(b.finishedAt ?? b.startedAt)));
                 const recent = now - lastAt < a.activeHours * HOUR;
+                // Yours day to day: out until the night begins
+                if (!a.daytime && isDaytime(at)) holds.push(atHour(at, DAYTIME.to).getTime());
                 const active = dirty ? "changes" : holds.length || recent ? "working" : null;
                 const reasons = dirty ? [] : await Promise.all(items.map((q) => this.work.blocked(q.id)));
                 return {

@@ -17,6 +17,30 @@ export function useIdeaInView(id: number | null) {
   }, [id])
 }
 
+// The Now page's offer: Talk opens and he starts the intro
+const INTRO = 'heytimothy:intro'
+let introAsked = false
+
+export function askIntro() {
+  introAsked = true
+  window.dispatchEvent(new Event(INTRO))
+}
+
+/** Whether the intro was asked for and not started yet; taking it starts it once */
+export function takeIntro(): boolean {
+  const asked = introAsked
+  introAsked = false
+  return asked
+}
+
+/** Runs `then` when the intro is asked for */
+export function useIntroAsked(then: () => void) {
+  useEffect(() => {
+    window.addEventListener(INTRO, then)
+    return () => window.removeEventListener(INTRO, then)
+  }, [then])
+}
+
 const CHANGED = 'heytimothy:changed'
 
 export const announceChange = () => window.dispatchEvent(new Event(CHANGED))

@@ -11,7 +11,24 @@ import { Lyrics } from './ui/Lyrics'
 import type { Mood } from './ui/Presence'
 import { TextInput } from './ui/fields'
 import { When } from './ui/When'
-import { blockedLine, dreamFailedLine, failedLine, handBackLine, heldLine, NEED_CHOICES, oldChangesLine, shownDreams, speak, stashLine, whenLine, type Act } from './voice'
+import { askIntro } from './talkContext'
+import {
+  blockedLine,
+  dreamFailedLine,
+  failedLine,
+  handBackLine,
+  heldLine,
+  INTRO_LATER,
+  INTRO_OFFER,
+  INTRO_YES,
+  NEED_CHOICES,
+  oldChangesLine,
+  shownDreams,
+  speak,
+  stashLine,
+  whenLine,
+  type Act,
+} from './voice'
 
 const EASE_OUT = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
@@ -140,6 +157,15 @@ function WhenLine({ now, busy, run }: { now: Now; busy: boolean; run: (call: () 
         ))}
         <Quiet label="Pick a time" onClick={() => setPicked(localInput(pauseChoices()[1]!.until!))} />
         <Quiet label="Cancel" onClick={() => setChoosing(false)} />
+      </Box>
+    )
+  }
+  if (now.intro && now.next.kind === 'manual') {
+    return (
+      <Box sx={line}>
+        <span>{INTRO_OFFER}</span>
+        <Quiet label={INTRO_YES} strong onClick={askIntro} />
+        <Quiet label={INTRO_LATER} disabled={busy} onClick={() => run(engine.introLater)} />
       </Box>
     )
   }
