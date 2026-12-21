@@ -1,7 +1,8 @@
 // While Timothy works: the widget (a small see-through window at the top right) and the
 // menu bar item. Both follow the engine's GET /presence, asked here every 1.5 s, so they
-// work with the main window closed. Nothing here runs on the main thread while holding
-// the lock (menu events and commands hand off), so window calls can't deadlock.
+// work with the main window closed. AppKit allows window and status item changes only on
+// the main thread (removing the item elsewhere crashes the app), so `Ui` is only touched
+// there; the engine is asked from threads of their own.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -66,20 +67,24 @@ fn call(status: &watch::Receiver<EngineStatus>, method: &str, path: &str, body: 
 pub fn watch_engine(app: AppHandle, status: watch::Receiver<EngineStatus>) {
     std::thread::spawn(move || loop {
         std::thread::sleep(POLL);
-        let presence = call(&status, "GET", "/presence", "").and_then(|b| serde_json::from_str(&b).ok()).unwrap_or_default();
-        let ui = app.state::<Mutex<Ui>>();
-        let mut ui = ui.lock().unwrap();
-        if ui.presence == presence {
-            continue;
-        }
-        if !presence.working {
-            ui.hidden = false;
-        }
-        ui.presence = presence;
-        refresh(&app, &mut ui);
+        let presence: Presence = call(&status, "GET", "/presence", "").and_then(|b| serde_json::from_str(&b).ok()).unwrap_or_default();
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let ui = handle.state::<Mutex<Ui>>();
+            let mut ui = ui.lock().unwrap();
+            if ui.presence == presence {
+                return;
+            }
+            if !presence.working {
+                ui.hidden = false;
+            }
+            ui.presence = presence;
+            refresh(&handle, &mut ui);
+        });
     });
 }
 
+// Main thread only
 fn refresh(app: &AppHandle, ui: &mut Ui) {
     let p = ui.presence.clone();
     if p.working && p.widget && !ui.hidden {
@@ -140,24 +145,21 @@ fn tray_menu<R: Runtime>(app: &AppHandle<R>, p: &Presence, offer_widget: bool) -
     Menu::with_items(app, &items)
 }
 
-// Runs on the main thread: everything that takes the lock moves to a thread of its own
+// Runs on the main thread; the engine call moves to a thread of its own
 fn on_menu(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref().to_string();
     if id == "open" {
-        return open_main(app);
+        open_main(app);
+    } else if id == "show_widget" {
+        let ui = app.state::<Mutex<Ui>>();
+        let mut ui = ui.lock().unwrap();
+        ui.hidden = false;
+        refresh(app, &mut ui);
+    } else if let Some(need) = id.strip_prefix("pause:") {
+        let status = app.state::<Engine>().status.clone();
+        let body = format!("{{\"need\":\"{need}\"}}");
+        std::thread::spawn(move || call(&status, "POST", "/now/pause", &body));
     }
-    let app = app.clone();
-    std::thread::spawn(move || {
-        if let Some(need) = id.strip_prefix("pause:") {
-            let status = app.state::<Engine>().status.clone();
-            call(&status, "POST", "/now/pause", &format!("{{\"need\":\"{need}\"}}"));
-        } else if id == "show_widget" {
-            let ui = app.state::<Mutex<Ui>>();
-            let mut ui = ui.lock().unwrap();
-            ui.hidden = false;
-            refresh(&app, &mut ui);
-        }
-    });
 }
 
 pub fn open_main(app: &AppHandle) {
@@ -196,8 +198,10 @@ fn show_widget(app: &AppHandle) {
 }
 
 fn build_widget(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(app, WIDGET, WebviewUrl::App("widget.html".into()))
-        .title("Timothy")
+    let window = WebviewWindowBuilder::new(app, WIDGET, WebviewUrl::App("widget.html".into()))
+        // No title and (below) not a standard window: tiling window managers like AeroSpace
+        // then leave it alone as a popup instead of hiding it on other workspaces
+        .title("")
         // inner_size marks the window focused, so focus is set after it
         .inner_size(WIDGET_WIDTH, WIDGET_HEIGHT)
         .focused(false)
@@ -213,8 +217,22 @@ fn build_widget(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         .skip_taskbar(true)
         .effects(effects(WIDGET_HEIGHT))
         .visible(false)
-        .build()
+        .build()?;
+    as_popup(&window);
+    Ok(window)
 }
+
+#[cfg(target_os = "macos")]
+fn as_popup(window: &WebviewWindow) {
+    use objc2_app_kit::{NSAccessibility, NSAccessibilityFloatingWindowSubrole, NSWindow};
+    let Ok(ptr) = window.ns_window() else { return };
+    // SAFETY: Tauri's pointer to this window's live NSWindow; we're on the main thread
+    let ns_window = unsafe { &*(ptr as *const NSWindow) };
+    ns_window.setAccessibilitySubrole(Some(unsafe { NSAccessibilityFloatingWindowSubrole }));
+}
+
+#[cfg(not(target_os = "macos"))]
+fn as_popup(_: &WebviewWindow) {}
 
 /// Top right of the main screen, below the menu bar
 fn place(window: &WebviewWindow) {
@@ -229,27 +247,33 @@ fn place(window: &WebviewWindow) {
 /// The widget page's height, as it measures it
 #[tauri::command]
 pub async fn widget_fit(app: AppHandle, height: f64) -> Result<(), String> {
-    let Some(window) = app.get_webview_window(WIDGET) else { return Ok(()) };
-    let height = height.clamp(40.0, 400.0);
-    window.set_size(LogicalSize::new(WIDGET_WIDTH, height)).map_err(|e| e.to_string())?;
-    let ui = app.state::<Mutex<Ui>>();
-    let mut ui = ui.lock().unwrap();
-    let radius = effects(height).radius.unwrap_or_default();
-    if ui.radius != radius {
-        ui.radius = radius;
-        window.set_effects(effects(height)).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let Some(window) = handle.get_webview_window(WIDGET) else { return };
+        let height = height.clamp(40.0, 400.0);
+        let _ = window.set_size(LogicalSize::new(WIDGET_WIDTH, height));
+        let ui = handle.state::<Mutex<Ui>>();
+        let mut ui = ui.lock().unwrap();
+        let radius = effects(height).radius.unwrap_or_default();
+        if ui.radius != radius {
+            ui.radius = radius;
+            let _ = window.set_effects(effects(height));
+        }
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// Hide: until he stops working; the menu bar item brings it back
 #[tauri::command]
 pub async fn widget_hide(app: AppHandle) -> Result<(), String> {
-    let ui = app.state::<Mutex<Ui>>();
-    let mut ui = ui.lock().unwrap();
-    ui.hidden = true;
-    refresh(&app, &mut ui);
-    Ok(())
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let ui = handle.state::<Mutex<Ui>>();
+        let mut ui = ui.lock().unwrap();
+        ui.hidden = true;
+        refresh(&handle, &mut ui);
+    })
+    .map_err(|e| e.to_string())
 }
 
 /// Timothy as a menu bar template image: a ball with his eye cut out

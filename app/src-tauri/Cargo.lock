@@ -1279,6 +1279,7 @@ name = "heytimothy"
 version = "0.1.0"
 dependencies = [
  "getrandom 0.3.4",
+ "objc2-app-kit",
  "serde",
  "serde_json",
  "tauri",

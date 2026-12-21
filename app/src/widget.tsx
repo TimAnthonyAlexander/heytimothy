@@ -109,7 +109,15 @@ function Widget() {
   const question = now?.oldChanges[0]
 
   return (
-    <Box ref={root} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onClick={() => setShown((s) => !s)} sx={{ color: 'text.primary', fontFamily: theme.typography.fontFamily, WebkitFontSmoothing: 'antialiased' }}>
+    <Box
+      ref={root}
+      className="backing"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      onClick={() => setShown((s) => !s)}
+      // Matches the window's corners: a capsule for one row, softer when it grows (presence.rs)
+      sx={{ color: 'text.primary', fontFamily: theme.typography.fontFamily, WebkitFontSmoothing: 'antialiased', borderRadius: question ? '18px' : '28px' }}
+    >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minHeight: 56, px: 1.5, py: 1, boxSizing: 'border-box' }}>
         <Box sx={{ flexShrink: 0, p: '3px' }}>
           <Presence mood={mood} beat={now?.trail[0]?.id} size={28} />

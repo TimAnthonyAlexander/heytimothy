@@ -4,7 +4,12 @@
     <meta charset="UTF-8" />
     <title>Timothy</title>
     <!-- The window is see-through: macOS draws the glass behind this page -->
-    <style>html, body, #root { margin: 0; background: transparent; overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default; }</style>
+    <style>
+      html, body, #root { margin: 0; background: transparent; overflow: hidden; -webkit-user-select: none; user-select: none; cursor: default; }
+      /* The glass takes its color from what's behind it, so the text gets a backing of its own to stay readable over anything */
+      .backing { background: rgba(255, 255, 255, 0.82); }
+      @media (prefers-color-scheme: dark) { .backing { background: rgba(28, 28, 30, 0.82); } }
+    </style>
   </head>
 
   <body>
