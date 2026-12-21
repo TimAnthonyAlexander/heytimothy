@@ -13,9 +13,10 @@ import type { Summaries } from "./summaries.ts";
 import { introLater } from "./intro.ts";
 import { answerSchedule, conversation, startIntro, talk as talkTo, TalkError, undoAction, type Looking } from "./talk.ts";
 import { usageReport } from "./usage.ts";
+import { listWeeks, week as weekView } from "./weeks.ts";
 import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
-export const ENGINE_VERSION = "0.8.0";
+export const ENGINE_VERSION = "0.9.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server; one
 // more (HEYTIMOTHY_ORIGIN) for a second dev server on another port, next to the running app.
@@ -163,6 +164,14 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
 
     // Your plan's windows per seat as dario reads them, the limits now, and today's tokens per project
     if (m === "GET" && pathname === "/usage") return json(req, 200, { usage: await usageReport(deps.store, deps.config, deps.work.usage) });
+
+    // The presentation: every week, newest first, and one week in full ("current": the running one)
+    if (m === "GET" && pathname === "/weeks") return json(req, 200, { weeks: listWeeks(deps.store) });
+    const oneWeek = pathname.match(/^\/weeks\/(\d+|current)$/);
+    if (m === "GET" && oneWeek) {
+        const found = await weekView(deps, oneWeek[1] === "current" ? "current" : Number(oneWeek[1]));
+        return found ? json(req, 200, { week: found }) : json(req, 404, { error: "week_not_found" });
+    }
 
     if (pathname === "/freeze" && m === "GET") return json(req, 200, deps.freeze.overview());
     if (m === "POST" && pathname === "/freeze/open") {

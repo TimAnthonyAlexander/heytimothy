@@ -181,7 +181,7 @@ export interface ProjectTokensToday {
     readonly yours: number;
 }
 
-const weighed = (t: { input: number; output: number; cacheRead: number; cacheWrite: number }) => Math.round(t.input + t.output + t.cacheWrite + t.cacheRead * CACHE_READ_WEIGHT);
+export const weighed = (t: { input: number; output: number; cacheRead: number; cacheWrite: number }) => Math.round(t.input + t.output + t.cacheWrite + t.cacheRead * CACHE_READ_WEIGHT);
 
 /** Today's tokens per project, his own and yours apart */
 export function tokensToday(store: Store, at: Date): ProjectTokensToday[] {

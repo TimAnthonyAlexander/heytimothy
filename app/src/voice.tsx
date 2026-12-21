@@ -464,6 +464,107 @@ export function stashLine(s: Now['stashes'][number]): string {
   return `You have changes set aside in ${s.project}: ${stashSummary(s.files)}. Put them back?`
 }
 
+// The presentation: a week told from the engine's counts
+
+const shortDate = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+
+/** A week's dates: "Dec 14 – 20", "Nov 30 – Dec 6"; the running one "Since Dec 14" */
+export function weekLabel(start: string, end: string | null): string {
+  const from = new Date(start)
+  if (!end) return `Since ${shortDate(from)}`
+  // The engine's end is a moment past the freeze's close
+  const to = new Date(new Date(end).getTime() - 1)
+  const sameMonth = from.getMonth() === to.getMonth() && from.getFullYear() === to.getFullYear()
+  if (sameMonth && from.getDate() === to.getDate()) return shortDate(from)
+  return `${shortDate(from)} – ${sameMonth ? to.getDate() : shortDate(to)}`
+}
+
+type Totals = { ideas: number; goYou: number; built: number; builtFromWeek: number }
+
+/** The presentation's opening: "This week I had 9 ideas, you said go to 3, and I built 2 of them." */
+export function openingLine(t: Totals, current: boolean): string {
+  const when = current ? 'This week' : 'That week'
+  const built = t.builtFromWeek === t.built && t.goYou > 0 ? `${t.built} of them` : count(t.built, 'change', 'changes')
+  if (t.ideas === 0 && t.built === 0) return current ? 'Nothing to show yet this week.' : 'Nothing came of that week.'
+  if (t.ideas === 0) return `${when} I built ${count(t.built, 'change', 'changes')}.`
+  const ideas = `${when} I had ${count(t.ideas, 'idea', 'ideas')}`
+  if (t.goYou > 0 && t.built > 0) return `${ideas}, you said go to ${t.goYou}, and I built ${built}.`
+  if (t.goYou > 0) return `${ideas} and you said go to ${t.goYou}.`
+  if (t.built > 0) return `${ideas} and built ${built}.`
+  return `${ideas}.`
+}
+
+/** Under the opening, what still needs you: ideas to decide, branches to merge */
+export function openingDetail(t: { open: number; waiting: number }, current: boolean): string | null {
+  const parts = [
+    t.open > 0 && (current ? `${count(t.open, 'idea waits', 'ideas wait')} for your answer` : `${count(t.open, 'idea was', 'ideas were')} left open`),
+    t.waiting > 0 && `${count(t.waiting, 'branch waits', 'branches wait')} for you to merge`,
+  ].filter((p): p is string => !!p)
+  if (!parts.length) return null
+  const text = names(parts)
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`
+}
+
+/** The tokens of a week, his own and yours: "I used 1.2M tokens on my own and 45K on what you started." */
+export function tokensLine(t: { auto: number; yours: number }, current: boolean): string | null {
+  if (t.auto + t.yours === 0) return null
+  const used = current ? "I've used" : 'I used'
+  if (t.yours === 0) return `${used} ${tokensSaid(t.auto)} tokens on my own.`
+  if (t.auto === 0) return `${used} ${tokensSaid(t.yours)} tokens on what you started.`
+  return `${used} ${tokensSaid(t.auto)} tokens on my own and ${tokensSaid(t.yours)} on what you started.`
+}
+
+/** What you decided about an idea, in a word or two */
+export function decisionWord(i: { status: string; decidedBy: 'you' | 'bar' | null }): string {
+  if (i.status === 'go') return i.decidedBy === 'bar' ? 'Went ahead on the bar' : 'Go'
+  if (i.status === 'deferred') return 'Deferred'
+  if (i.status === 'vetoed') return 'Vetoed'
+  return 'Open'
+}
+
+export const BAR_SAID: Record<string, string> = {
+  nothing: 'nothing without you',
+  minor_fixes: 'only minor fixes',
+  small_features: 'small fixes and features',
+  anything: "anything that doesn't break things",
+}
+
+/** Whether you merged a build's branch, said after its commits */
+export function mergeSaid(merge: string | null): string | null {
+  switch (merge) {
+    case 'merged':
+      return 'Merged'
+    case 'waiting':
+      return 'Waiting for you to merge'
+    case 'gone':
+      return 'The branch is gone'
+    default:
+      return null
+  }
+}
+
+/** A failed build under its own title, so without naming it again */
+export function failedSaid(error: string | null): string {
+  const minutes = error?.match(/^Stopped after (\d+) minutes/)?.[1]
+  if (minutes) return `It ran out of time after ${minutes} minutes.`
+  if (error === 'Ye made no commits.') return 'It came back without any commits.'
+  return `It didn't build. ${shortPath(error ?? '')}`.trim()
+}
+
+/** A project's tokens of the week, in a small gray line: "1.8M tokens on my own · 47K on what you started" */
+export function projectTokens(t: { auto: number; yours: number }): string | null {
+  const parts = [t.auto > 0 && `${tokensSaid(t.auto)} on my own`, t.yours > 0 && `${tokensSaid(t.yours)} on what you started`].filter((p): p is string => !!p)
+  if (!parts.length) return null
+  parts[0] = parts[0]!.replace(/^(\S+) /, '$1 tokens ')
+  return parts.join(' · ')
+}
+
+/** Projects with nothing this week, in one gray line */
+export function quietLine(quiet: readonly string[], current: boolean): string | null {
+  if (!quiet.length) return null
+  return `Nothing in ${names(quiet)} ${current ? 'this' : 'that'} week.`
+}
+
 /** A build that can't start, as he'd tell you */
 export function blockedLine(title: string, reason: string): string {
   const dirty = reason.match(/^(.+) has uncommitted changes/)?.[1]

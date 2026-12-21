@@ -737,6 +737,52 @@ export class Store {
         return (this.db.query("SELECT * FROM freeze ORDER BY id DESC LIMIT $limit").all({ limit }) as Record<string, unknown>[]).map(toFreeze);
     }
 
+    /** Every freeze, oldest first: their openings are where the weeks begin */
+    freezesInOrder(): Freeze[] {
+        return (this.db.query("SELECT * FROM freeze ORDER BY opened_at, id").all() as Record<string, unknown>[]).map(toFreeze);
+    }
+
+    /** When Timothy first dreamt or built anything; null before that */
+    firstWorkAt(): string | null {
+        const row = this.db.query("SELECT MIN(at) AS at FROM (SELECT MIN(started_at) AS at FROM dream_run UNION ALL SELECT MIN(started_at) FROM build)").get() as { at: string | null };
+        return row.at ?? null;
+    }
+
+    /** Proposals dreamt from `since` until before `until` (null: now) */
+    proposalsCreatedBetween(since: string, until: string | null): Proposal[] {
+        return (
+            this.db.query("SELECT * FROM proposal WHERE created_at >= $since AND ($until IS NULL OR created_at < $until) ORDER BY id").all({ since, until }) as Record<string, unknown>[]
+        ).map(toProposal);
+    }
+
+    /** Proposals decided from `since` until before `until` (null: now) */
+    proposalsDecidedBetween(since: string, until: string | null): Proposal[] {
+        return (
+            this.db.query("SELECT * FROM proposal WHERE decided_at >= $since AND ($until IS NULL OR decided_at < $until) ORDER BY id").all({ since, until }) as Record<string, unknown>[]
+        ).map(toProposal);
+    }
+
+    /** Builds that ended in the span, and unfinished ones begun in it */
+    buildsBetween(since: string, until: string | null): Build[] {
+        return (
+            this.db
+                .query(
+                    `SELECT * FROM build WHERE (finished_at IS NOT NULL AND finished_at >= $since AND ($until IS NULL OR finished_at < $until))
+                     OR (finished_at IS NULL AND started_at >= $since AND ($until IS NULL OR started_at < $until)) ORDER BY id`,
+                )
+                .all({ since, until }) as Record<string, unknown>[]
+        ).map(toBuild);
+    }
+
+    /** Dreams begun in the span */
+    dreamRunsBetween(since: string, until: string | null): DreamRun[] {
+        return (
+            this.db
+                .query(`SELECT ${DREAM_RUN_COLUMNS} FROM dream_run WHERE started_at >= $since AND ($until IS NULL OR started_at < $until) ORDER BY id`)
+                .all({ since, until }) as Record<string, unknown>[]
+        ).map(toDreamRun);
+    }
+
     startFreeze(openedAt: string, closesAt: string): Freeze {
         const { id } = this.db.query("INSERT INTO freeze (opened_at, closes_at) VALUES ($openedAt, $closesAt) RETURNING id").get({ openedAt, closesAt }) as { id: number };
         return toFreeze(this.db.query("SELECT * FROM freeze WHERE id = $id").get({ id }) as Record<string, unknown>);
@@ -900,14 +946,14 @@ export class Store {
         return q("build") + q("dream_run");
     }
 
-    /** Tokens of model calls made for a project since `since` (ISO), per project and his own or yours */
-    tokensSince(since: string): ProjectTokens[] {
+    /** Tokens of model calls made for a project from `since` until before `until` (ISO; none: now), per project and his own or yours */
+    tokensSince(since: string, until?: string): ProjectTokens[] {
         const rows = this.db
             .query(
                 `SELECT project_id, auto, SUM(input_tokens) AS input, SUM(output_tokens) AS output, SUM(cache_read_tokens) AS cache_read, SUM(cache_write_tokens) AS cache_write
-                 FROM llm_call WHERE at >= $since AND project_id IS NOT NULL GROUP BY project_id, auto`,
+                 FROM llm_call WHERE at >= $since AND ($until IS NULL OR at < $until) AND project_id IS NOT NULL GROUP BY project_id, auto`,
             )
-            .all({ since }) as Record<string, number>[];
+            .all({ since, until: until ?? null }) as Record<string, number>[];
         return rows.map((r) => ({ projectId: r.project_id!, auto: r.auto === 1, input: r.input!, output: r.output!, cacheRead: r.cache_read!, cacheWrite: r.cache_write! }));
     }
 

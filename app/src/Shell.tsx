@@ -11,7 +11,8 @@ import { TalkPanel } from './Talk'
 import { useIntroAsked } from './talkContext'
 import { itemSx } from './ui/item'
 import { Mark } from './ui/Mark'
-import { switchHint, switchLabel } from './voice'
+import { switchHint, switchLabel, weekLabel } from './voice'
+import { pastWeeks, useWeeks, weekPath } from './weeks'
 
 const SIDEBAR_WIDTH = 240
 // The frame's band above the page: the breadcrumb and the page's actions sit on it
@@ -37,12 +38,14 @@ function storedTalkOpen(): boolean {
 /** A route's breadcrumb: a fixed title, or the project named by the route's `:id` */
 export type RouteHandle = { title: string } | { project: true }
 
-type NavItem = { to: string; label: string; icon: ElementType }
+// `end`: lit only on that exact address, not on the pages below it
+type NavItem = { to: string; label: string; icon: ElementType; end?: boolean }
 
 const TOP: NavItem[] = [
   { to: '/now', label: 'Now', icon: Activity },
   { to: '/freeze', label: 'Weekly freeze', icon: Snowflake },
-  { to: '/presentation', label: 'Presentation', icon: Presentation },
+  // Past weeks below light up themselves
+  { to: '/presentation', label: 'Presentation', icon: Presentation, end: true },
 ]
 
 const TIMOTHY: NavItem[] = [
@@ -53,9 +56,9 @@ const TIMOTHY: NavItem[] = [
 function NavList({ items }: { items: NavItem[] }) {
   return (
     <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
-      {items.map(({ to, label, icon: Icon }) => (
+      {items.map(({ to, label, icon: Icon, end }) => (
         <li key={to}>
-          <Box component={NavLink} to={to} sx={itemSx}>
+          <Box component={NavLink} to={to} end={end} sx={itemSx}>
             <Icon size={16} aria-hidden />
             <Box component="span" sx={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {label}
@@ -168,6 +171,32 @@ function ProjectList() {
   )
 }
 
+/** The last few finished weeks, quiet and gray, each opening its presentation */
+function PastWeeks() {
+  const weeks = useWeeks()
+  const past = weeks ? pastWeeks(weeks) : []
+  return (
+    <>
+      <GroupLabel>Past weeks</GroupLabel>
+      {past.length > 0 ? (
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, pb: 1, display: 'flex', flexDirection: 'column', gap: 0.25 }}>
+          {past.map((w) => (
+            <li key={w.id}>
+              <Box component={NavLink} to={weekPath(w)} sx={{ ...itemSx, color: 'text.secondary', '&:hover': { bgcolor: 'var(--ui-hover)', color: 'text.primary' }, '&.active': { bgcolor: 'var(--ui-selected)', color: 'text.primary' } }}>
+                {weekLabel(w.start, w.end)}
+              </Box>
+            </li>
+          ))}
+        </Box>
+      ) : (
+        <Typography variant="body2" color="textSecondary" sx={{ px: 1, pb: 1.5 }}>
+          No past weeks yet
+        </Typography>
+      )}
+    </>
+  )
+}
+
 function Sidebar() {
   return (
     <Box component="nav" aria-label="Main" sx={{ height: '100%', display: 'flex', flexDirection: 'column', px: 1.25, pb: 1.25 }}>
@@ -181,10 +210,7 @@ function Sidebar() {
 
       <Box sx={{ flex: 1 }} />
 
-      <GroupLabel>Past weeks</GroupLabel>
-      <Typography variant="body2" color="textSecondary" sx={{ px: 1, pb: 1.5 }}>
-        No past weeks yet
-      </Typography>
+      <PastWeeks />
 
       <Box sx={{ borderTop: '1px solid var(--ui-hairline)', pt: 1 }}>
         <NowStatus />

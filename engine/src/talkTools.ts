@@ -14,6 +14,7 @@ import type { SettingsService } from "./settings.ts";
 import type { NewProposal, Project, Proposal, ProposalStatus, Store } from "./store.ts";
 import type { Summaries } from "./summaries.ts";
 import { usageReport, type UsageView } from "./usage.ts";
+import { listWeeks, week } from "./weeks.ts";
 import { NEEDS, type Need, type WorkService } from "./work.ts";
 
 export interface TalkDeps {
@@ -400,6 +401,49 @@ export const TALK_TOOLS: readonly Tool<TalkCtx>[] = [
                 last: o.last && { closedAt: o.last.closedAt, closedBy: o.last.closedBy, go: o.last.go, waiting: o.last.waiting, vetoed: o.last.vetoed },
                 projects: o.projects.map((x) => ({ projectId: x.project.id, project: x.project.name, bar: x.bar, waiting: x.waiting.length, undecided: x.waiting.filter((p) => p.status === "open").length })),
                 urgent: o.urgent.map((p) => ({ ideaId: p.id, title: p.title })),
+            });
+        },
+    ),
+    read(
+        "get_week",
+        "A week as the presentation shows it, for \"what did you do this week?\": per project the ideas you dreamt that week with the user's decision (go, deferred, vetoed, open; decidedBy bar: the project's bar let it through at the freeze), what you built (branch, commits, whether the user merged it or it still waits, how to try it, problems), parked and failed builds, failed dreams, and tokens (yours on your own vs the user's, weighted like the budget); also how the week's freeze closed. A week ends when a freeze closes. Leave week out for the running one; earlier ones by the ids in `weeks`.",
+        { week: { type: "integer", description: "A week's id from `weeks` in an earlier answer; the running week if left out" } },
+        async (input, { deps, at }) => {
+            const id = optInt(input.week, "week");
+            const w = await week(deps, id ?? "current", at);
+            if (!w) throw new Error(`There's no week ${String(id)}. Leave week out for the running one.`);
+            return json({
+                id: w.id,
+                start: w.start,
+                end: w.end,
+                running: w.current,
+                freezeOpensAt: w.opensAt,
+                totals: w.totals,
+                projects: w.projects.map((p) => ({
+                    project: p.name,
+                    bar: p.bar,
+                    ideas: p.ideas.map((i) => ({ id: i.id, title: i.title, status: i.status, ...(i.decidedBy === "bar" ? { decidedBy: "bar" } : {}) })),
+                    builds: p.builds.map((b) => ({
+                        buildId: b.buildId,
+                        ideaId: b.proposalId,
+                        title: b.title,
+                        status: b.status,
+                        branch: b.branch,
+                        commits: b.commits,
+                        merge: b.merge,
+                        tryIt: clip(b.tryIt, 600),
+                        ...(b.problems.length ? { problems: b.problems } : {}),
+                        ...(b.error ? { error: clip(b.error, 200) } : {}),
+                    })),
+                    ...(p.failedDreams.length ? { failedDreams: p.failedDreams.length } : {}),
+                    ...(p.wentAhead.length ? { wentAheadOnTheBar: p.wentAhead.map((x) => x.title) } : {}),
+                    tokens: p.tokens,
+                })),
+                nothingIn: w.quiet,
+                freeze: w.freeze,
+                weeks: listWeeks(deps.store)
+                    .slice(0, 6)
+                    .map((x) => ({ id: x.id, start: x.start, end: x.end })),
             });
         },
     ),

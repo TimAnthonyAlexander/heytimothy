@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Box, ButtonBase, Typography } from '@mui/material'
+import { Box, ButtonBase, Link, Typography } from '@mui/material'
 import { keyframes } from '@emotion/react'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router'
 import { engine, type Build, type ProjectPage as Page, type Proposal } from './engine'
 import { IdeaRow } from './IdeaRow'
 import { ProjectAbout } from './ProjectAbout'
@@ -219,6 +219,15 @@ export function ProjectPage() {
               </Pill>
             )}
             {busyElsewhere && elsewhere && !off && <Typography color="textSecondary">I'm busy with {elsewhere} right now.</Typography>}
+            <Link
+              component={RouterLink}
+              to={`/presentation?project=${id}`}
+              color="textSecondary"
+              underline="hover"
+              sx={{ fontSize: '0.8125rem', '&:hover': { color: 'text.primary' } }}
+            >
+              This week in {project.name}
+            </Link>
           </Box>
           {error && (
             <Typography color="error" role="alert" sx={{ mt: 1.5 }}>

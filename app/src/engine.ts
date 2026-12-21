@@ -245,6 +245,81 @@ export type Now = {
   usage: UsageView | null
 }
 
+// Whether a build's branch is in the branch it was built from; gone: deleted
+export type MergeState = 'merged' | 'waiting' | 'gone' | 'unknown'
+
+export type WeekIdea = { id: number; title: string; kind: Proposal['kind']; size: Proposal['size']; status: ProposalStatus; decidedBy: 'you' | 'bar' | null }
+
+export type WeekBuild = {
+  buildId: number
+  proposalId: number
+  title: string
+  status: Build['status']
+  branch: string
+  commits: number
+  // Ye's summary without its "How to try it" part, and that part (null: it has none)
+  summary: string
+  tryIt: string | null
+  merge: MergeState | null
+  problems: string[]
+  error: string | null
+  auto: boolean
+  startedAt: string
+  finishedAt: string | null
+  hold: Hold | null
+}
+
+export type WeekProject = {
+  projectId: number
+  name: string
+  off: boolean
+  bar: Bar
+  ideas: WeekIdea[]
+  builds: WeekBuild[]
+  dreams: number
+  failedDreams: { at: string; error: string | null }[]
+  // What the project's bar let through at the week's freeze
+  wentAhead: { id: number; title: string }[]
+  // Weighted like the budget: his own, and yours
+  tokens: { auto: number; yours: number }
+}
+
+export type WeekTotals = {
+  ideas: number
+  go: number
+  goYou: number
+  deferred: number
+  vetoed: number
+  open: number
+  built: number
+  // Builds of ideas dreamt the same week
+  builtFromWeek: number
+  waiting: number
+  merged: number
+  parked: number
+  failed: number
+  failedDreams: number
+  tokens: { auto: number; yours: number }
+}
+
+/** A week ends when a weekly freeze closes; `end` null: it's still running */
+export type Week = {
+  id: number
+  start: string
+  end: string | null
+  current: boolean
+  closesAt: string | null
+  opensAt: string | null
+  previous: number | null
+  next: number | null
+  totals: WeekTotals
+  projects: WeekProject[]
+  quiet: string[]
+  freeze: { openedAt: string; closesAt: string; closedAt: string | null; closedBy: 'you' | 'auto' | null; go: number; deferred: number; vetoed: number; wentAhead: number } | null
+}
+
+export type WeekListItem = { id: number; start: string; end: string | null; current: boolean; ideas: number; builds: number }
+
 export type SettingValue = string | number | boolean
 
 export type Setting = {
@@ -329,6 +404,8 @@ export const engine = {
     request<Now>(`/projects/${projectId}/changes`, { method: 'POST', body: JSON.stringify({ fingerprint, answer }) }),
   putBack: (stashId: number) => request<Now>(`/stashes/${stashId}/back`, post),
   keepAside: (stashId: number) => request<Now>(`/stashes/${stashId}/keep`, post),
+  weeks: () => request<{ weeks: WeekListItem[] }>('/weeks').then((r) => r.weeks),
+  week: (id: number | 'current') => request<{ week: Week }>(`/weeks/${id}`).then((r) => r.week),
 }
 
 /** The engine's health, asked at mount and every 30 s */

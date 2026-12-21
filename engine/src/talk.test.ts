@@ -153,6 +153,31 @@ describe("read tools", () => {
         expect(missing!.content).toContain("no idea 999");
     });
 
+    test("the week: per project the ideas with your decisions, compact; an unknown week is an error", async () => {
+        const a = seed("Lairner", [idea({ title: "Offline lessons" }), idea({ title: "Dark mode" })]);
+        seed("Ollie", []);
+        deps.freeze.decide(a.byTitle("Dark mode").id, "veto");
+        await say("What did you do this week?", [tools(toolUse("a", "get_week", {}), toolUse("b", "get_week", { week: 77 })), text("Two ideas in Lairner.")]);
+        const [w, missing] = results(1);
+        const body = JSON.parse(w!.content);
+        expect(body.running).toBe(true);
+        expect(body.totals).toMatchObject({ ideas: 2, vetoed: 1, open: 1, built: 0 });
+        expect(body.projects).toEqual([
+            {
+                project: "Lairner",
+                bar: "minor_fixes",
+                ideas: [
+                    { id: a.byTitle("Offline lessons").id, title: "Offline lessons", status: "open" },
+                    { id: a.byTitle("Dark mode").id, title: "Dark mode", status: "vetoed" },
+                ],
+                builds: [],
+                tokens: { auto: 0, yours: 0 },
+            },
+        ]);
+        expect(body.nothingIn).toEqual(["Ollie"]);
+        expect(missing).toMatchObject({ is_error: true });
+    });
+
     test("now says what waits and when he works next", async () => {
         const a = seed("Lairner", [idea({ title: "Offline lessons" })]);
         deps.freeze.decide(a.byTitle("Offline lessons").id, "go");

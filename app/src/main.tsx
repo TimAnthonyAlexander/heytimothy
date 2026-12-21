@@ -4,6 +4,7 @@ import { CssBaseline, ThemeProvider } from '@mui/material'
 import { createHashRouter, Navigate, RouterProvider } from 'react-router'
 import { FreezePage } from './FreezePage'
 import { NowPage } from './NowPage'
+import { PresentationPage } from './PresentationPage'
 import { ProjectLayout } from './ProjectLayout'
 import { ProjectPage } from './ProjectPage'
 import { ProjectSettingsPage } from './ProjectSettings'
@@ -25,7 +26,8 @@ const router = createHashRouter([
       { index: true, element: <Navigate to="/now" replace /> },
       { path: 'now', element: <NowPage />, handle: { title: 'Now' } satisfies RouteHandle },
       { path: 'freeze', element: <FreezePage />, handle: { title: 'Weekly freeze' } satisfies RouteHandle },
-      { path: 'presentation', ...page('Presentation', "This week's presentation shows up here once Timothy has built something.") },
+      // The running week; a finished one by its id (the freeze that closed it)
+      { path: 'presentation/:week?', element: <PresentationPage />, handle: { title: 'Presentation' } satisfies RouteHandle },
       { path: 'money', ...page('Money', "Your projects' allowances and what Timothy spent show up here.") },
       // Each section of Settings has its own address; /settings opens the first
       { path: 'settings/:section?', element: <SettingsPage />, handle: { title: 'Settings' } satisfies RouteHandle },

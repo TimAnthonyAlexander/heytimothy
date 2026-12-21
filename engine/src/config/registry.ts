@@ -16,6 +16,7 @@ export const DEFAULT_BUILD_INSTRUCTIONS = [
     "- Database changes must be easy to reverse: additions only, never dropping or rewriting data. Back up a local database before migrating it.",
     "- Run the typecheck and tests where they exist, and fix what you broke.",
     "- If the change turns out to be a bad idea or impossible, stop and say why instead of forcing it.",
+    '- End your final summary with a part headed "How to try it": a few numbered steps the owner can follow to see the change working (what to run or open, where to look, what should happen).',
 ].join("\n");
 
 /**

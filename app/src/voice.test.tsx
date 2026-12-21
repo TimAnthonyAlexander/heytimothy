@@ -1,6 +1,22 @@
 import { describe, expect, test } from 'bun:test'
 import type { Now, Schedule } from './engine'
-import { hourSaid, resetSaid, speak, tokensSaid, untilSaid, usageLine, weekLines, weekRows, whenLine } from './voice'
+import {
+  decisionWord,
+  hourSaid,
+  openingDetail,
+  openingLine,
+  quietLine,
+  resetSaid,
+  speak,
+  tokensLine,
+  tokensSaid,
+  untilSaid,
+  usageLine,
+  weekLabel,
+  weekLines,
+  weekRows,
+  whenLine,
+} from './voice'
 
 describe('your plan', () => {
   // Monday 21 December 2026, noon
@@ -158,5 +174,39 @@ describe('what he says', () => {
     const s = speak(idle({ projects: [units, { id: 2, name: 'Ollie', dreamable: true, off: false, lastWorkAt: null, lastChangeAt: null }] }))
     expect(s.act).toMatchObject({ kind: 'dream', projectId: 2 })
     expect(speak(idle({ projects: [units] })).line).toBe('All your projects are off.')
+  })
+})
+
+describe('the presentation', () => {
+  const t = (ideas: number, goYou: number, built: number, builtFromWeek = built) => ({ ideas, goYou, built, builtFromWeek })
+
+  test('the opening line from the counts', () => {
+    expect(openingLine(t(9, 3, 2), true)).toBe('This week I had 9 ideas, you said go to 3, and I built 2 of them.')
+    expect(openingLine(t(9, 3, 2, 1), true)).toBe('This week I had 9 ideas, you said go to 3, and I built 2 changes.')
+    expect(openingLine(t(1, 1, 0), false)).toBe('That week I had 1 idea and you said go to 1.')
+    expect(openingLine(t(4, 0, 1, 0), true)).toBe('This week I had 4 ideas and built 1 change.')
+    expect(openingLine(t(4, 0, 0), true)).toBe('This week I had 4 ideas.')
+    expect(openingLine(t(0, 0, 2, 0), true)).toBe('This week I built 2 changes.')
+    expect(openingLine(t(0, 0, 0), true)).toBe('Nothing to show yet this week.')
+    expect(openingLine(t(0, 0, 0), false)).toBe('Nothing came of that week.')
+  })
+
+  test('what still needs you, the tokens, the decisions, the quiet projects', () => {
+    expect(openingDetail({ open: 2, waiting: 1 }, true)).toBe('2 ideas wait for your answer and 1 branch waits for you to merge.')
+    expect(openingDetail({ open: 1, waiting: 0 }, false)).toBe('1 idea was left open.')
+    expect(openingDetail({ open: 0, waiting: 0 }, true)).toBeNull()
+    expect(tokensLine({ auto: 1_200_000, yours: 45_000 }, false)).toBe('I used 1.2M tokens on my own and 45K on what you started.')
+    expect(tokensLine({ auto: 0, yours: 0 }, true)).toBeNull()
+    expect(decisionWord({ status: 'go', decidedBy: 'bar' })).toBe('Went ahead on the bar')
+    expect(decisionWord({ status: 'open', decidedBy: null })).toBe('Open')
+    expect(quietLine(['Lairner', 'Ollie'], true)).toBe('Nothing in Lairner and Ollie this week.')
+  })
+
+  test("a week's dates; the engine's end is a moment past the close", () => {
+    const iso = (m: number, d: number, h = 18, ms = 0) => new Date(2026, m, d, h, 0, 0, ms).toISOString()
+    const day = (m: number, d: number) => new Date(2026, m, d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    expect(weekLabel(iso(11, 14), iso(11, 20, 18, 1))).toBe(`${day(11, 14)} – 20`)
+    expect(weekLabel(iso(10, 30), iso(11, 6, 18, 1))).toBe(`${day(10, 30)} – ${day(11, 6)}`)
+    expect(weekLabel(iso(11, 14), null)).toBe(`Since ${day(11, 14)}`)
   })
 })
