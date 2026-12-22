@@ -223,7 +223,37 @@ const MIGRATIONS: readonly string[] = [
         AND proposal_id IN (SELECT id FROM proposal WHERE status = 'go');
     ALTER TABLE build ADD COLUMN review_id INTEGER;
     ALTER TABLE build ADD COLUMN comment TEXT;`,
+    // The weekly presentation: one HTML file per week (<home>/decks/week-<id>.html), made when
+    // the week's freeze opens or when you ask. `made_at`: when the file there was made; making
+    // it again keeps the old file until the new one is written.
+    `CREATE TABLE deck (
+        week_id INTEGER PRIMARY KEY,
+        state TEXT NOT NULL CHECK (state IN ('making', 'ready', 'failed')),
+        started_at TEXT NOT NULL,
+        made_at TEXT,
+        slides INTEGER NOT NULL DEFAULT 0,
+        note TEXT
+    )`,
 ];
+
+export interface Deck {
+    readonly weekId: number;
+    readonly state: "making" | "ready" | "failed";
+    readonly startedAt: string;
+    readonly madeAt: string | null;
+    readonly slides: number;
+    // Why it failed, or what's missing from it (the words are plain when the model didn't answer)
+    readonly note: string | null;
+}
+
+const toDeck = (r: Record<string, unknown>): Deck => ({
+    weekId: r.week_id as number,
+    state: r.state as Deck["state"],
+    startedAt: r.started_at as string,
+    madeAt: (r.made_at as string | null) ?? null,
+    slides: r.slides as number,
+    note: (r.note as string | null) ?? null,
+});
 
 export type ProposalKind = "fix" | "feature" | "business";
 export type ProposalSize = "XS" | "S" | "M" | "L";
@@ -1229,6 +1259,36 @@ export class Store {
                  ON CONFLICT (project_id) DO UPDATE SET owner_notes = excluded.owner_notes, notes_at = excluded.notes_at`,
             )
             .run({ projectId, notes, at: now() });
+    }
+
+    getDeck(weekId: number): Deck | null {
+        const r = this.db.query("SELECT * FROM deck WHERE week_id = $weekId").get({ weekId }) as Record<string, unknown> | null;
+        return r ? toDeck(r) : null;
+    }
+
+    decks(): Deck[] {
+        return (this.db.query("SELECT * FROM deck ORDER BY week_id").all() as Record<string, unknown>[]).map(toDeck);
+    }
+
+    /** Starts making a week's presentation, replacing what was there */
+    startDeck(weekId: number, at = now()): void {
+        this.db
+            .query(
+                `INSERT INTO deck (week_id, state, started_at) VALUES ($weekId, 'making', $at)
+                 ON CONFLICT (week_id) DO UPDATE SET state = 'making', started_at = excluded.started_at, note = NULL`,
+            )
+            .run({ weekId, at });
+    }
+
+    finishDeck(weekId: number, d: { ok: boolean; note: string | null; slides: number }, at = now()): void {
+        this.db
+            .query("UPDATE deck SET state = $state, made_at = CASE WHEN $ok THEN $at ELSE made_at END, note = $note, slides = CASE WHEN $ok THEN $slides ELSE slides END WHERE week_id = $weekId")
+            .run({ weekId, state: d.ok ? "ready" : "failed", ok: d.ok ? 1 : 0, at, note: d.note, slides: d.slides });
+    }
+
+    /** A deck still being made when the engine stopped didn't get made */
+    failInterruptedDecks(): void {
+        this.db.query("UPDATE deck SET state = CASE WHEN made_at IS NULL THEN 'failed' ELSE 'ready' END, note = 'The engine stopped while it was being made.' WHERE state = 'making'").run();
     }
 
     llmCallCount(): number {

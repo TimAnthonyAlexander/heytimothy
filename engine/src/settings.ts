@@ -32,10 +32,18 @@ export interface Settings {
     readonly usage: { readonly dayFiveHour: number; readonly nightFiveHour: number; readonly week: number; readonly leftover: boolean };
     readonly budget: { readonly millionsPerDay: number };
     readonly widget: { readonly enabled: boolean };
-    readonly dream: { readonly direction: string };
+    readonly dream: { readonly direction: string; readonly tryIts: number };
+    readonly browser: { readonly enabled: boolean };
     readonly dario: { readonly baseUrl: string };
-    readonly models: { readonly talk: ModelChoice; readonly dreamer: ModelChoice; readonly summary: ModelChoice; readonly implementor: ModelChoice; readonly chores: ModelChoice };
-    readonly build: { readonly branchName: string; readonly instructions: string; readonly quietMinutes: number; readonly maxMinutes: number };
+    readonly models: {
+        readonly talk: ModelChoice;
+        readonly dreamer: ModelChoice;
+        readonly summary: ModelChoice;
+        readonly implementor: ModelChoice;
+        readonly chores: ModelChoice;
+        readonly tester: ModelChoice;
+    };
+    readonly build: { readonly branchName: string; readonly instructions: string; readonly quietMinutes: number; readonly maxMinutes: number; readonly screenshots: boolean };
     readonly review: { readonly autoApproveHours: number; readonly pushOnApprove: boolean; readonly pushAuto: boolean };
     readonly freeze: {
         readonly weekday: string;

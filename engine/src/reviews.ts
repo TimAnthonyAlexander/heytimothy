@@ -4,6 +4,7 @@
 // it to go, and then a chores run deletes it here (never on a remote). Change: your comment, and
 // the next build there continues the same branch. After the hours you set, a change without
 // problems is approved by itself. The harness only reads git; Ye makes every change.
+import { captionShots, listShots, withoutShotLines, type Shot } from "./browse.ts";
 import { summaryProblems } from "./builds.ts";
 import { currentBranch, git, isClean, lastActivity } from "./git.ts";
 import type { SettingsService } from "./settings.ts";
@@ -54,6 +55,8 @@ export interface ReviewView {
     // Ye's "How to try it" steps, and the rest of its summary
     readonly tryIt: string | null;
     readonly summary: string;
+    // Screenshots of the change (GET /shots/build-<buildId>/<file>), with what each shows
+    readonly shots: readonly Shot[];
     // What the harness found wrong, and what Ye said is wrong (PROBLEM: lines)
     readonly problems: readonly string[];
     // When it's approved by itself unless you answer; null: not set, or it can't be
@@ -153,6 +156,8 @@ const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max)}â€
 export class ReviewService {
     private readonly jobs = new Map<number, Promise<void>>();
     private ticking: Promise<void> | null = null;
+    /** Timothy's home, where a change's screenshots are kept */
+    home: string | null = null;
 
     constructor(
         private readonly store: Store,
@@ -192,8 +197,9 @@ export class ReviewService {
             branch: build.branches[0]?.branch ?? build.branch,
             branches: build.branches.map((b) => ({ repo: b.repo, branch: b.branch, base: b.base, commits: b.commits })),
             commits: build.branches.reduce((n, b) => n + b.commits, 0),
-            tryIt: steps,
-            summary: rest.split("\n").filter((l) => summaryProblems(l).length === 0).join("\n").trim(),
+            tryIt: steps && (withoutShotLines(steps, `build-${build.id}`) || null),
+            summary: withoutShotLines(rest.split("\n").filter((l) => summaryProblems(l).length === 0).join("\n"), `build-${build.id}`),
+            shots: this.home ? captionShots(listShots(this.home, `build-${build.id}`), build.summary) : [],
             problems,
             autoApproveAt: open && settings.autoApproveHours > 0 && !blocked ? new Date(Date.parse(r.createdAt) + settings.autoApproveHours * HOUR).toISOString() : null,
             autoHeld:

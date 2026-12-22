@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { Aside } from "./aside.ts";
 import { BuildService } from "./builds.ts";
+import { Decks } from "./deck.ts";
 import { databaseFile, homeDir, settingsFile } from "./paths.ts";
 import { Logos } from "./logos.ts";
 import { keepAwake, readBattery } from "./power.ts";
@@ -27,21 +28,28 @@ const config = new SettingsService(settingsFile(home), store);
 const freeze = new FreezeService(store, config);
 store.failInterruptedBuilds();
 store.failInterruptedReviews();
-const ye = yeRunner(home);
+store.failInterruptedDecks();
+const ye = yeRunner(home, () => config.effective().browser.enabled);
 const aside = new Aside(store, config, ye);
 const builds = new BuildService(store, config, ye, aside, (session) => sessionExists(join(home, "ye"), session));
+builds.home = home;
 const work = new WorkService(store, config, freeze, builds, keepAwake, aside);
 const usage = new UsageService(config);
 work.usage = usage;
+work.runYe = ye;
 const scheduler = new Scheduler(store, config, work, { battery: readBattery, signs: new Signs(store), usage }, aside);
 const summaries = new Summaries(store, config, (at, projectId) => work.paused(at) || overBudget(store, config, projectId, at));
 const reviews = new ReviewService(store, config, ye, work);
+reviews.home = home;
 const logos = new Logos();
-// Opens the freeze when it's due and closes one whose time ran out; changes you merged yourself
-// are answered and ones waiting past their hours approved; then Timothy may start on his own;
-// a project without a summary, or whose central files changed, gets one
+const decks = new Decks(store, config, freeze, home, logos);
+// Opens the freeze when it's due and closes one whose time ran out, and an open freeze's week
+// gets its presentation; changes you merged yourself are answered and ones waiting past their
+// hours approved; then Timothy may start on his own; a project without a summary, or whose
+// central files changed, gets one
 const tick = (): void => {
     freeze.tick();
+    decks.tick();
     void reviews.tick().then(() => scheduler.tick());
     void summaries.tick();
 };
@@ -56,7 +64,7 @@ const server = Bun.serve({
     port: Number(process.env.HEYTIMOTHY_PORT ?? 0),
     // Talk waits for a thinking model; Bun's default would cut it at 10 s (255 is its maximum).
     idleTimeout: 255,
-    fetch: (req) => handle(req, { config, store, freeze, builds, work, aside, summaries, reviews, logos, token }),
+    fetch: (req) => handle(req, { config, store, freeze, builds, work, aside, summaries, reviews, logos, token, home, runYe: ye, decks }),
 });
 
 const shutdown = (): void => {

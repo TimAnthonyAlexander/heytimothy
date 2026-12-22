@@ -2,6 +2,7 @@
 // and ignores Claude Code's MCP servers, so the user's own Ye is never touched.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { browserDir, browserServer, pruneBrowserDir } from "./browse.ts";
 
 export interface YeJob {
     readonly cwd: string;
@@ -47,12 +48,38 @@ export function findYe(): string | null {
     return dev ? join(devDir, dev) : null;
 }
 
-export const yeConfig = (job: YeJob) => ({
+/** `browser`: the folder Timothy's own browser works in, when it's on (see browse.ts) */
+export const yeConfig = (job: YeJob, browser?: string) => ({
     defaultProvider: "dario",
     providers: { dario: { baseUrl: job.darioBaseUrl, apiKeyEnv: "DARIO_API_KEY" } },
     defaultModel: { provider: "dario", model: job.model, effort: job.effort },
     permissions: { defaultMode: "AUTO", rules: (job.allow ?? []).map((command) => ({ effect: "allow", tool: "Bash", pattern: `Bash(${command})` })), heuristicGating: true },
+    // Every job gets the same servers: jobs running side by side share this file, and Ye reloads it when it changes
+    mcpServers: browser ? { playwright: browserServer(browser) } : {},
 });
+
+let loginPath: Promise<string> | undefined;
+
+/**
+ * The PATH your login shell has. An app opened from the Finder gets only the system's, and Ye
+ * needs yours: npx for the browser, bun or npm for a project's tests and dev server.
+ */
+export function userPath(): Promise<string> {
+    loginPath ??= (async () => {
+        const fallback = [process.env.PATH, "/opt/homebrew/bin", "/usr/local/bin"].filter(Boolean).join(":");
+        try {
+            const proc = Bun.spawn([process.env.SHELL || "/bin/zsh", "-ilc", 'printf "\\n__PATH__%s__PATH__\\n" "$PATH"'], { stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+            const timer = setTimeout(() => proc.kill(), 5000);
+            const out = await new Response(proc.stdout).text();
+            clearTimeout(timer);
+            const found = out.match(/__PATH__(.*?)__PATH__/)?.[1];
+            return found ? [found, fallback].join(":") : fallback;
+        } catch {
+            return fallback;
+        }
+    })();
+    return loginPath;
+}
 
 /** Ye's run summary is the last JSON line it prints */
 export function parseSummary(stdout: string): YeOutcome | null {
@@ -177,13 +204,17 @@ function real(path: string): string {
 
 const failure = (error: string, sessionId?: string): YeOutcome => ({ ok: false, result: "", error, ...(sessionId ? { sessionId } : {}), turns: 0, inputTokens: 0, outputTokens: 0 });
 
-export function yeRunner(home: string): YeRunner {
+/** `browser`: whether Timothy's own browser is on, asked before each job */
+export function yeRunner(home: string, browser: () => boolean = () => false): YeRunner {
     return async (job) => {
         const bin = findYe();
         if (!bin) return failure("Ye isn't bundled with this build of Hey Timothy.");
         const yeHome = join(home, "ye");
         mkdirSync(yeHome, { recursive: true });
-        await Bun.write(join(yeHome, "config.json"), `${JSON.stringify(yeConfig(job), null, 2)}\n`);
+        const shots = browser() ? browserDir(home) : undefined;
+        if (shots) pruneBrowserDir(shots);
+        await Bun.write(join(yeHome, "config.json"), `${JSON.stringify(yeConfig(job, shots), null, 2)}\n`);
+        const PATH = await userPath();
 
         const started = Date.now() - 1000;
         const resume = job.resume ? ["--resume", job.resume] : [];
@@ -192,7 +223,7 @@ export function yeRunner(home: string): YeRunner {
             stdin: "ignore",
             stdout: "pipe",
             stderr: "pipe",
-            env: { ...process.env, YE_HOME: yeHome, YE_NO_CLAUDE_MCP: "1", GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true" },
+            env: { ...process.env, PATH, YE_HOME: yeHome, YE_NO_CLAUDE_MCP: "1", GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true" },
         });
         let timedOut = false;
         const timer = setTimeout(() => {

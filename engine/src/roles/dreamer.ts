@@ -1,6 +1,6 @@
 import type { NewProposal, Project, ProjectSummary, ProposalKind, ProposalSize } from "../store.ts";
 import { projectReadTools, type ProjectScope } from "../tools/projectFiles.ts";
-import type { Role, RoleModel } from "./runner.ts";
+import type { Role, RoleModel, Tool } from "./runner.ts";
 import { aboutProject } from "./summarizer.ts";
 
 const MAX_PROPOSALS = 5;
@@ -89,15 +89,20 @@ export function parseProposal(item: unknown, label: string): { ok: true; result:
     return { ok: true, result: { title, what, why, kind, size, urgent: p.urgent === true } };
 }
 
-export const dreamerRole = (choice: RoleModel): Role<ProjectScope, NewProposal[]> => ({
+const TRYING = `
+
+The code shows how the app is built; try_it shows what using it is like. Use it when that matters for your ideas (a flow that may be rough, a screen that may be broken, what a first visit is like), early enough to look in the code for what it found. What it saw counts like code you read: an idea may rest on it.`;
+
+/** `more`: tools beyond reading the project, like try_it */
+export const dreamerRole = (choice: RoleModel, more: readonly Tool<ProjectScope>[] = []): Role<ProjectScope, NewProposal[]> => ({
     id: "dreamer",
-    system: SYSTEM,
+    system: more.some((t) => t.name === "try_it") ? SYSTEM + TRYING : SYSTEM,
     model: choice.model,
     effort: choice.effort,
     maxTurns: 25,
     // Thinking at high effort shares this with the reply
     maxTokens: 32_000,
-    tools: projectReadTools,
+    tools: [...projectReadTools, ...more],
     finish: {
         name: "submit_proposals",
         description: `Hand in your ideas: 1 to ${MAX_PROPOSALS}. This ends your run.`,

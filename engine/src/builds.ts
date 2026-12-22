@@ -3,6 +3,7 @@
 // after, which branches Ye made or moved. Paused, Ye puts its work away in the same session,
 // and the build is parked until you're done; then that session continues.
 import { asideInstructions, stashMessage, type Aside } from "./aside.ts";
+import { collectShots, shotsAsk } from "./browse.ts";
 import { currentBranch, gitOk, isClean, lastActivity, repoRoot, slug } from "./git.ts";
 import type { SettingsService } from "./settings.ts";
 import type { Build, BuiltBranch, Hold, Project, Proposal, Store } from "./store.ts";
@@ -183,6 +184,8 @@ export class BuildService {
     private run: { readonly abort: AbortController; changed: boolean; hold: Hold | null } | null = null;
     /** The last paused build being put away or handed back */
     handBack: HandBack | null = null;
+    /** Timothy's home, where screenshots of a change are kept; null: none are taken */
+    home: string | null = null;
 
     constructor(
         private readonly store: Store,
@@ -285,6 +288,10 @@ export class BuildService {
                 ? `${buildPrompt(project, proposal, branch, settings.build.instructions, first)}\n\nAn earlier run of yours on this was paused; its work in progress is committed on \`${branch}\`. Switch to that branch and continue from there.`
                 : buildPrompt(project, proposal, branch, settings.build.instructions, first);
         const session = parked?.yeSession ?? reworkSession;
+        // Screenshots of the change, for the review and the presentation
+        const job = `build-${build.id}`;
+        const shooting = this.home !== null && settings.browser.enabled && settings.build.screenshots;
+        const asked = shooting ? `${prompt}\n\n${shotsAsk(job)}` : prompt;
         const run = { abort: new AbortController(), changed: false, hold: null as Hold | null };
         this.run = run;
         const ye = (prompt: string, timeoutMs: number, resume?: string, signal?: AbortSignal) =>
@@ -317,9 +324,10 @@ export class BuildService {
                 auto: !!opts.auto,
             });
 
-        this.current = ye(prompt, settings.build.maxMinutes * 60_000, session, run.abort.signal)
+        this.current = ye(asked, settings.build.maxMinutes * 60_000, session, run.abort.signal)
             .then(async (out) => {
                 record("build", out, started);
+                if (shooting) collectShots(this.home!, job);
                 let wrap: YeOutcome | null = null;
                 if (run.hold && run.changed) {
                     // Its own session when Ye named one; otherwise a fresh run told the branches

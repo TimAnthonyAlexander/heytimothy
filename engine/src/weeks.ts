@@ -6,7 +6,7 @@
 import type { Bar, FreezeService } from "./freeze.ts";
 import { git } from "./git.ts";
 import type { SettingsService } from "./settings.ts";
-import type { Build, BuiltBranch, Freeze, Proposal, ProposalKind, ProposalSize, ProposalStatus, Review, Store } from "./store.ts";
+import type { Build, BuiltBranch, Deck, Freeze, Proposal, ProposalKind, ProposalSize, ProposalStatus, Review, Store } from "./store.ts";
 import { weighed } from "./usage.ts";
 
 const MINUTE = 60_000;
@@ -220,6 +220,8 @@ export interface WeekListItem {
     readonly approved: readonly WeekReview[];
     readonly declined: number;
     readonly sentBack: number;
+    // Its presentation (GET /weeks/<id>/deck), once one was made or is being made
+    readonly deck: Pick<Deck, "state" | "madeAt" | "slides" | "note"> | null;
 }
 
 /** A change answered in a week */
@@ -271,6 +273,11 @@ export interface WeekDeps {
 
 const spansOf = (store: Store) => weekSpans(store.freezesInOrder(), store.firstWorkAt());
 
+const deckOf = (store: Store, weekId: number): WeekListItem["deck"] => {
+    const d = store.getDeck(weekId);
+    return d && { state: d.state, madeAt: d.madeAt, slides: d.slides, note: d.note };
+};
+
 /** Every week, newest first, with how much happened in it */
 export function listWeeks(store: Store): WeekListItem[] {
     return spansOf(store)
@@ -287,6 +294,7 @@ export function listWeeks(store: Store): WeekListItem[] {
                 declined: reviews.filter((r) => r.state === "declined").length,
                 // A change sent back is "reworked" once its rework is done
                 sentBack: reviews.filter((r) => r.state === "changed" || r.state === "reworked").length,
+                deck: deckOf(store, s.id),
             };
         })
         .reverse();

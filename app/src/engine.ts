@@ -69,6 +69,20 @@ export async function logoUrl(projectId: number, version: string): Promise<strin
   return URL.createObjectURL(await res.blob())
 }
 
+/** Something the engine serves as a file (a screenshot, a presentation), as an address an <img> or <iframe> can show */
+async function fileUrl(path: string): Promise<string> {
+  const { url, token } = await connect()
+  const res = await fetch(url + path, { headers: { authorization: `Bearer ${token}` } })
+  if (!res.ok) throw new EngineError(`The engine answered ${res.status}.`)
+  return URL.createObjectURL(await res.blob())
+}
+
+/** A change's screenshot */
+export const shotUrl = (buildId: number, file: string): Promise<string> => fileUrl(`/shots/build-${buildId}/${encodeURIComponent(file)}`)
+
+/** A week's presentation, the HTML file as it was made last */
+export const deckUrl = (week: number): Promise<string> => fileUrl(`/weeks/${week}/deck`)
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { url, token } = await connect()
   let res: Response
@@ -303,6 +317,8 @@ export type ReviewView = Review & {
   // Ye's "How to try it" steps (null: none), and the rest of its summary
   tryIt: string | null
   summary: string
+  // Screenshots of the change (shotUrl), with what each shows
+  shots: { file: string; caption: string | null }[]
   problems: string[]
   // When it's approved by itself unless you answer
   autoApproveAt: string | null
@@ -316,8 +332,22 @@ export type Reviews = { waiting: ReviewView[]; answered: ReviewView[] }
 /** A change answered in a week */
 export type WeekReview = { reviewId: number; proposalId: number; projectId: number; project: string; title: string; state: 'approved' | 'declined' | 'changed' | 'reworked'; by: Review['decidedBy']; at: string }
 
+/** A week's presentation: `madeAt` when the file there was made (it stays while a new one is made) */
+export type DeckState = { state: 'making' | 'ready' | 'failed'; madeAt: string | null; slides: number; note: string | null }
+
 /** A week ends when a weekly freeze closes; `end` null: it's still running */
-export type WeekListItem = { id: number; start: string; end: string | null; current: boolean; ideas: number; builds: number; approved: WeekReview[]; declined: number; sentBack: number }
+export type WeekListItem = {
+  id: number
+  start: string
+  end: string | null
+  current: boolean
+  ideas: number
+  builds: number
+  approved: WeekReview[]
+  declined: number
+  sentBack: number
+  deck: DeckState | null
+}
 
 /** The Presentation page: past weeks, and the rough agenda of the coming freeze */
 export type Presentation = {
@@ -415,6 +445,8 @@ export const engine = {
   keepAside: (stashId: number) => request<Now>(`/stashes/${stashId}/keep`, post),
   weeks: () => request<{ weeks: WeekListItem[] }>('/weeks').then((r) => r.weeks),
   presentation: () => request<Presentation>('/presentation'),
+  makeDeck: (week: number | 'current') => request<{ deck: DeckState }>(`/weeks/${week}/deck`, post).then((r) => r.deck),
+  revealDeck: (week: number) => request<{ ok: boolean }>(`/weeks/${week}/deck/reveal`, post),
   reviews: () => request<Reviews>('/reviews'),
   approve: (id: number) => request<Reviews>(`/reviews/${id}/approve`, post),
   decline: (id: number, deleteBranch: boolean) => request<Reviews>(`/reviews/${id}/decline`, { method: 'POST', body: JSON.stringify({ deleteBranch }) }),

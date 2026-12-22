@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Box, ButtonBase, Checkbox, FormControlLabel, Link, Typography } from '@mui/material'
 import { Link as RouterLink } from 'react-router'
-import { engine, type Reviews, type ReviewView } from './engine'
+import { engine, shotUrl, type Reviews, type ReviewView } from './engine'
 import { Answer } from './IdeaRow'
 import { refreshNow } from './now'
 import { useOnChange } from './talkContext'
@@ -37,6 +37,51 @@ function Folded({ text, label }: { text: string; label: string }) {
           <Markdown text={text} />
         </Box>
       )}
+    </Box>
+  )
+}
+
+/** One screenshot: a thumbnail, or the whole width once you click it */
+function Shot({ buildId, file, caption, wide, onClick }: { buildId: number; file: string; caption: string | null; wide: boolean; onClick: () => void }) {
+  const [src, setSrc] = useState<string>()
+  useEffect(() => {
+    let url: string | undefined
+    let live = true
+    shotUrl(buildId, file).then(
+      (u) => (live ? setSrc((url = u)) : URL.revokeObjectURL(u)),
+      () => {},
+    )
+    return () => {
+      live = false
+      if (url) URL.revokeObjectURL(url)
+    }
+  }, [buildId, file])
+  return (
+    <Box component="figure" sx={{ m: 0, gridColumn: wide ? '1 / -1' : 'auto', minWidth: 0 }}>
+      <ButtonBase
+        onClick={onClick}
+        aria-label={wide ? 'Smaller' : 'Larger'}
+        sx={{ display: 'block', width: '100%', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--ui-hairline)', bgcolor: 'var(--ui-fill)', aspectRatio: src ? 'auto' : '16 / 10', cursor: wide ? 'zoom-out' : 'zoom-in' }}
+      >
+        {src && <Box component="img" src={src} alt={caption ?? ''} sx={{ display: 'block', width: '100%', height: 'auto' }} />}
+      </ButtonBase>
+      {caption && (
+        <Typography component="figcaption" sx={{ ...gray, mt: 0.5 }}>
+          {caption}
+        </Typography>
+      )}
+    </Box>
+  )
+}
+
+function Shots({ r }: { r: ReviewView }) {
+  const [wide, setWide] = useState<string | null>(null)
+  if (!r.shots.length) return null
+  return (
+    <Box sx={{ mt: 1.5, display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 1.5 }}>
+      {r.shots.map((s) => (
+        <Shot key={s.file} buildId={r.buildId} file={s.file} caption={s.caption} wide={wide === s.file} onClick={() => setWide((w) => (w === s.file ? null : s.file))} />
+      ))}
     </Box>
   )
 }
@@ -86,6 +131,7 @@ function ReviewRow({ r, onDone }: { r: ReviewView; onDone: (next: Reviews) => vo
           <Typography sx={gray}>I didn't say how to try it this time. What I did is below.</Typography>
         )}
       </Box>
+      <Shots r={r} />
 
       {r.problems.length > 0 && (
         <Box sx={{ mt: 1.25 }}>

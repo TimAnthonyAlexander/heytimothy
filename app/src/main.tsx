@@ -4,6 +4,7 @@ import { CssBaseline, ThemeProvider, useColorScheme } from '@mui/material'
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { createHashRouter, Navigate, RouterProvider } from 'react-router'
+import { DeckPage } from './DeckPage'
 import { IdeasPage } from './IdeasPage'
 import { NowPage } from './NowPage'
 import { PresentationPage } from './PresentationPage'
@@ -35,6 +36,8 @@ const router = createHashRouter([
       { path: 'reviews', element: <ReviewsPage />, handle: { title: 'Reviews' } satisfies RouteHandle },
       // Past weeks and what the next freeze holds; a week's id lights its row
       { path: 'presentation/:week?', element: <PresentationPage />, handle: { title: 'Presentation' } satisfies RouteHandle },
+      // A week's presentation itself
+      { path: 'presentation/:week/deck', element: <DeckPage />, handle: { title: 'Presentation' } satisfies RouteHandle },
       { path: 'money', ...page('Money', "Your projects' allowances and what Timothy spent show up here.") },
       // Each section of Settings has its own address; /settings opens the first
       { path: 'settings/:section?', element: <SettingsPage />, handle: { title: 'Settings' } satisfies RouteHandle },

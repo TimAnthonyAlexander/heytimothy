@@ -14,6 +14,7 @@ import { lastActivity, repoRoot } from "./git.ts";
 import type { Build, Hold, Project, Proposal, Store } from "./store.ts";
 import { recentSteps, tallyOf, trailKey, type Step, type Tally } from "./trail.ts";
 import { limitsAt, type UsageService, type UsageView } from "./usage.ts";
+import type { YeRunner } from "./ye.ts";
 
 export type WorkKind = "work" | "dream";
 
@@ -200,6 +201,8 @@ export class WorkService {
     relook: (() => Promise<void>) | null = null;
     /** dario's usage windows, for the Now page */
     usage: UsageService | null = null;
+    /** Ye, for the dreamer's tries of the app */
+    runYe: YeRunner | null = null;
 
     constructor(
         private readonly store: Store,
@@ -443,7 +446,7 @@ export class WorkService {
             if (verdict === "end") return;
             if (verdict === "skip") continue;
             try {
-                startDream(project.id, { store: this.store, config: this.config }, s.auto !== null);
+                startDream(project.id, { store: this.store, config: this.config, runYe: this.runYe }, s.auto !== null);
             } catch (e) {
                 // Already dreaming (started on its page) or its folders are gone
                 if (e instanceof DreamError) continue;

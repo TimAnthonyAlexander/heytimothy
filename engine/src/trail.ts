@@ -222,7 +222,11 @@ export function stepFor(tool: string, input: unknown, folders: Folders = { code:
             return { text: "Reading on the web", kind: "read" };
         case "Task":
             return { text: "Handing part of the work to a helper", kind: null };
+        case "try_it":
+            return { text: "Having the app tried out", kind: null };
+        case "mcp__playwright__browser_take_screenshot":
+            return { text: "Taking a screenshot", kind: null };
         default:
-            return null;
+            return tool.startsWith("mcp__playwright__") ? { text: "Using the app in a browser", kind: null } : null;
     }
 }

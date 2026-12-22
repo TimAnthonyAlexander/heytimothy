@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Box, Link, Typography } from '@mui/material'
 import { keyframes } from '@emotion/react'
-import { Link as RouterLink, useParams } from 'react-router'
-import { engine, type Presentation } from './engine'
+import { Link as RouterLink, useNavigate, useParams } from 'react-router'
+import { engine, type Presentation, type WeekListItem } from './engine'
 import { useOnChange } from './talkContext'
+import { Pill } from './ui/Pill'
 import { When } from './ui/When'
 import { weekLabel, weekLine } from './voice'
 
-// The presentation: kept small for now. What the coming freeze will hold (ideas waiting for a
-// decision, changes waiting for review), then each past week in one line, from what you merged.
+// The presentation: the coming freeze, this week's presentation (an HTML deck the engine makes
+// when the freeze opens), what the freeze will hold (ideas waiting for a decision, changes
+// waiting for review), then each past week in one line, with its presentation when it has one.
 // A week ends when its freeze closes.
 
 // A week a link brought you to: a tint that fades
@@ -17,6 +19,7 @@ const found = keyframes`
   to   { background-color: transparent; }
 `
 const RELOAD_MS = 60_000
+const MAKING_MS = 2000
 
 const gray = { fontSize: '0.8125rem', color: 'text.secondary', lineHeight: 1.5 }
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
@@ -29,17 +32,58 @@ function Label({ children }: { children: string }) {
   )
 }
 
+/** The running week's presentation: made when the freeze opens, or now if you ask */
+function ThisWeeksDeck({ week, open, onChanged }: { week: WeekListItem | undefined; open: boolean; onChanged: () => void }) {
+  const navigate = useNavigate()
+  const [error, setError] = useState<string>()
+  const deck = week?.deck ?? null
+  const make = () => {
+    setError(undefined)
+    engine.makeDeck(week?.id ?? 'current').then(onChanged, (e: Error) => setError(e.message))
+  }
+  const made = !!deck?.madeAt && !!week
+
+  return (
+    <Box sx={{ mt: 4, p: 2.5, borderRadius: '14px', bgcolor: 'var(--ui-fill)' }}>
+      <Typography sx={{ fontSize: '1rem', fontWeight: 600 }}>This week's presentation</Typography>
+      <Typography sx={{ ...gray, mt: 0.5 }}>
+        {deck?.state === 'making'
+          ? 'Making it now. It takes a minute.'
+          : made
+            ? <>
+                {count(deck!.slides, 'slide', 'slides')}, made <When iso={deck!.madeAt!} />.
+              </>
+            : open
+              ? 'What I built this week, with screenshots, and the ideas waiting for you.'
+              : 'I make it when the freeze opens: what I built this week, with screenshots, and the ideas waiting for you.'}
+      </Typography>
+      {deck?.state === 'failed' && deck.note && <Typography sx={{ mt: 0.75, fontSize: '0.8125rem', color: 'error.main' }}>{deck.note}</Typography>}
+      {deck?.state === 'ready' && deck.note && <Typography sx={{ ...gray, mt: 0.5 }}>{deck.note}</Typography>}
+      {error && <Typography sx={{ mt: 0.75, fontSize: '0.8125rem', color: 'error.main' }}>{error}</Typography>}
+      <Box sx={{ mt: 2, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+        {made && <Pill onClick={() => navigate(`/presentation/${week!.id}/deck`)}>Open it</Pill>}
+        {deck?.state !== 'making' && (
+          <Pill tone="gray" small={made} onClick={make}>
+            {made ? 'Make it again' : deck?.state === 'failed' ? 'Try again' : 'Make it now'}
+          </Pill>
+        )}
+      </Box>
+    </Box>
+  )
+}
+
 export function PresentationPage() {
   const focus = Number(useParams().week) || null
   const [data, setData] = useState<Presentation | null>(null)
   const [error, setError] = useState<string>()
 
   const load = useCallback(() => engine.presentation().then(setData, (e: Error) => setError(e.message)), [])
+  const making = !!data?.weeks.some((w) => w.deck?.state === 'making')
   useEffect(() => {
     void load()
-    const timer = window.setInterval(load, RELOAD_MS)
+    const timer = window.setInterval(load, making ? MAKING_MS : RELOAD_MS)
     return () => window.clearInterval(timer)
-  }, [load])
+  }, [load, making])
   useOnChange(load)
 
   const loaded = !!data
@@ -64,6 +108,7 @@ export function PresentationPage() {
         <Typography sx={{ mt: 0.75, fontSize: '0.9375rem', color: 'text.secondary' }}>
           {agenda.freeze.open ? 'It closes' : 'It opens'} <When iso={agenda.freeze.at} />.
         </Typography>
+        <ThisWeeksDeck week={current} open={agenda.freeze.open} onChanged={() => void load()} />
 
         <Label>On the agenda</Label>
         <Box sx={{ borderTop: '1px solid var(--ui-hairline)', py: 1.25 }}>
@@ -114,6 +159,11 @@ export function PresentationPage() {
             >
               <Typography sx={{ fontSize: '0.875rem', width: 120, flexShrink: 0 }}>{weekLabel(w.start, w.end)}</Typography>
               <Typography sx={{ ...gray, flex: 1, minWidth: 0 }}>{weekLine(w)}</Typography>
+              {w.deck?.madeAt && (
+                <Link component={RouterLink} to={`/presentation/${w.id}/deck`} underline="hover" sx={{ fontSize: '0.8125rem', flexShrink: 0 }}>
+                  Presentation
+                </Link>
+              )}
             </Box>
           ))
         )}

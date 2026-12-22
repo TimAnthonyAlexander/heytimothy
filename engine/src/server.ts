@@ -1,6 +1,9 @@
 import { stat } from "node:fs/promises";
-import { isAbsolute, normalize } from "node:path";
+import { isAbsolute, join, normalize } from "node:path";
 import { AsideError, type Aside } from "./aside.ts";
+import { shotsDir } from "./browse.ts";
+import { DeckError, type Decks } from "./deck.ts";
+import type { YeRunner } from "./ye.ts";
 import { darioHealth } from "./dario.ts";
 import { BuildError, type BuildService } from "./builds.ts";
 import { DreamError, startDream } from "./dreams.ts";
@@ -18,7 +21,7 @@ import { ReviewError, type ReviewService } from "./reviews.ts";
 import { listWeeks, presentation, week as weekView } from "./weeks.ts";
 import { NEEDS, WorkError, type Need, type WorkService } from "./work.ts";
 
-export const ENGINE_VERSION = "0.12.0";
+export const ENGINE_VERSION = "0.13.0";
 
 // The webview's origin in the Tauri app (macOS/Linux, Windows) and Vite's dev server; one
 // more (HEYTIMOTHY_ORIGIN) for a second dev server on another port, next to the running app.
@@ -35,6 +38,10 @@ export interface EngineDeps {
     readonly reviews: ReviewService;
     readonly logos: Logos;
     readonly token: string;
+    // Timothy's home (screenshots live there), Ye for the dreamer's tries, and the weekly presentations
+    readonly home?: string;
+    readonly runYe?: YeRunner;
+    readonly decks?: Decks;
 }
 
 const corsHeaders = (req: Request): Record<string, string> => {
@@ -194,6 +201,31 @@ async function route(req: Request, deps: EngineDeps): Promise<Response> {
     if (m === "GET" && oneWeek) {
         const found = await weekView(deps, oneWeek[1] === "current" ? "current" : Number(oneWeek[1]));
         return found ? json(req, 200, { week: found }) : json(req, 404, { error: "week_not_found" });
+    }
+    // A week's presentation: the HTML file, make it (again), or show the file in the Finder
+    const deck = pathname.match(/^\/weeks\/(\d+|current)\/deck(\/reveal)?$/);
+    if (deck && deps.decks) {
+        const id = deck[1] === "current" ? "current" : Number(deck[1]);
+        if (m === "POST" && !deck[2]) return json(req, 202, { deck: deps.decks.make(id) });
+        if (id === "current") throw new BadRequest("week_id_required");
+        if (m === "GET" && !deck[2]) {
+            const html = deps.decks.html(id);
+            if (!html) return json(req, 404, { error: "no_deck" });
+            return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...corsHeaders(req) } });
+        }
+        if (m === "POST" && deck[2]) {
+            if (!deps.decks.html(id)) return json(req, 404, { error: "no_deck" });
+            Bun.spawn(["open", "-R", deps.decks.file(id)], { stdout: "ignore", stderr: "ignore" });
+            return json(req, 200, { ok: true });
+        }
+    }
+
+    // A change's screenshots, as its review shows them
+    const shot = pathname.match(/^\/shots\/(build-\d+)\/(build-\d+-\d+\.(?:png|jpe?g))$/i);
+    if (m === "GET" && shot && deps.home && shot[2]!.startsWith(`${shot[1]}-`)) {
+        const file = Bun.file(join(shotsDir(deps.home, shot[1]!), shot[2]!));
+        if (!(await file.exists())) return json(req, 404, { error: "no_shot" });
+        return new Response(file, { headers: { "content-type": file.type, "cache-control": "private, max-age=31536000, immutable", ...corsHeaders(req) } });
     }
 
     if (pathname === "/freeze" && m === "GET") return json(req, 200, deps.freeze.overview());
@@ -361,6 +393,7 @@ export const handle = async (req: Request, deps: EngineDeps): Promise<Response> 
         if (e instanceof AsideError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         if (e instanceof TalkError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         if (e instanceof ReviewError) return json(req, e.code === "not_found" ? 404 : e.code === "invalid" ? 400 : 409, { error: e.code, detail: e.message });
+        if (e instanceof DeckError) return json(req, e.code === "not_found" ? 404 : 409, { error: e.code, detail: e.message });
         throw e;
     }
 };

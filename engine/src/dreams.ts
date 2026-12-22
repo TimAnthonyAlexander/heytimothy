@@ -2,7 +2,9 @@ import { dreamerPrompt, dreamerRole } from "./roles/dreamer.ts";
 import { runRole } from "./roles/runner.ts";
 import type { SettingsService } from "./settings.ts";
 import type { DreamRun, Store } from "./store.ts";
+import { tryItTool } from "./tools/tryIt.ts";
 import { endTrail, pushStep, stepFor, trailKey } from "./trail.ts";
+import type { YeRunner } from "./ye.ts";
 
 export class DreamError extends Error {
     constructor(
@@ -18,8 +20,15 @@ export const STOPPED_OFF = "Stopped: you switched the project off.";
 
 const running = new Map<number, { readonly done: Promise<void>; readonly abort: AbortController }>();
 
+export interface DreamDeps {
+    readonly store: Store;
+    readonly config: SettingsService;
+    // Ye, for trying the app in the browser (try_it); without it the dreamer only reads
+    readonly runYe?: YeRunner | null;
+}
+
 /** Starts a dream for one project and returns at once; the run finishes in the background. `auto`: Timothy started it on his own */
-export function startDream(projectId: number, deps: { readonly store: Store; readonly config: SettingsService }, auto = false): DreamRun {
+export function startDream(projectId: number, deps: DreamDeps, auto = false): DreamRun {
     const project = deps.store.getProject(projectId);
     if (!project) throw new DreamError("No such project.", "not_found");
     if (project.off) throw new DreamError(`${project.name} is switched off. Turn it on to let Timothy dream about it.`, "off");
@@ -33,13 +42,16 @@ export function startDream(projectId: number, deps: { readonly store: Store; rea
     const trail = trailKey("dream", run.id);
     const folders = { code: project.codeFolders, docs: project.docFolders };
     const abort = new AbortController();
-    const done = runRole(dreamerRole(settings.models.dreamer), dreamerPrompt({ project, earlierTitles, direction: settings.dream.direction, summary: deps.store.projectSummary(projectId) }), project, {
+    const step = (name: string, input: unknown) => pushStep(trail, stepFor(name, input, folders));
+    const tries = deps.runYe && settings.browser.enabled && project.codeFolders.length > 0 ? settings.dream.tryIts : 0;
+    const more = tries > 0 ? [tryItTool({ runYe: deps.runYe!, store: deps.store, settings, project, auto, signal: abort.signal, onTool: step }, tries)] : [];
+    const done = runRole(dreamerRole(settings.models.dreamer, more), dreamerPrompt({ project, earlierTitles, direction: settings.dream.direction, summary: deps.store.projectSummary(projectId) }), project, {
         baseUrl: settings.dario.baseUrl,
         store: deps.store,
         signal: abort.signal,
         projectId,
         auto,
-        onTool: (name, input) => pushStep(trail, stepFor(name, input, folders)),
+        onTool: step,
     })
         .then((out) =>
             deps.store.finishDreamRun(run.id, {
